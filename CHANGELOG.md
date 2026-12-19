@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Fixed version-header generation when PlatformIO executes the pre-build script through SCons without defining `__file__`.
+- Retained direct Python execution for the website build. No firmware settings, hardware logic, dependency versions or partition layout changes.
+
 ## 0.7.0
 
 ### Repository and website
