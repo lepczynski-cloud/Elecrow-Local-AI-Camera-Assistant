@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- changed PlatformIO library discovery from `deep+` to `deep`, avoiding the Arduino-ESP32 3.x `Network.h` dependency-resolution failure;
+- removed stale project build output before each firmware build so a previous dependency graph cannot be reused;
+- corrected the HTTP response timeout to a valid 16-bit value accepted by the ESP32 `HTTPClient` API;
+- retained the same hardware configuration, touch mapping, AP behavior, partition layout and user settings format.
+
 ## 0.7.1
 
 - Fixed version-header generation when PlatformIO executes the pre-build script through SCons without defining `__file__`.
