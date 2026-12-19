@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- Fixed ESP32 compiler type deduction in LovyanGFX text centering by specifying `int32_t` explicitly for both `std::max` calls.
+- Made text length comparisons explicitly use `size_t` in the voice command parser for portability across Arduino and desktop toolchains.
+- Kept the same dependencies, hardware settings, partition layout, setup portal and update mechanism.
+
 ## 0.7.2
 
 - changed PlatformIO library discovery from `deep+` to `deep`, avoiding the Arduino-ESP32 3.x `Network.h` dependency-resolution failure;

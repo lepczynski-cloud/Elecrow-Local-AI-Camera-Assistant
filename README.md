@@ -2,7 +2,7 @@
 
 **Local Vision** is firmware for the Elecrow ESP32-S3 AI Camera Module. It provides a live camera preview, touch controls, optional voice interaction and a configurable connection to an existing local AI gateway.
 
-Current release: **v0.7.2**
+Current release: **v0.7.3**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 

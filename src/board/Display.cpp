@@ -832,7 +832,7 @@ void Display::drawButton(const int x, const int y, const int w, const int h,
     gfx.setFont(&fonts::Font2);
     gfx.setTextColor(active ? kText : kMuted, fill);
     const String safeLabel = displaySafe(label);
-    gfx.setCursor(x + std::max(4, (w - gfx.textWidth(safeLabel)) / 2), y + 52);
+    gfx.setCursor(x + std::max<int32_t>(4, (w - gfx.textWidth(safeLabel)) / 2), y + 52);
     gfx.print(safeLabel.substring(0, 14));
     gfx.setFont(&fonts::Font0);
     return;
@@ -872,7 +872,7 @@ void Display::drawPresetButton(const int x, const int y, const int w,
   }
   gfx.setTextColor(selected ? kText : kMuted, fill);
   const String safe = displaySafe(label);
-  const int tx = x + std::max(4, (w - gfx.textWidth(safe)) / 2);
+  const int tx = x + std::max<int32_t>(4, (w - gfx.textWidth(safe)) / 2);
   const int ty = y + (h - gfx.fontHeight()) / 2;
   gfx.setCursor(tx, ty);
   gfx.print(safe);

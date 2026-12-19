@@ -46,8 +46,8 @@ bool containsWord(const String& value, const char* expected) {
 
 uint8_t editDistance(const String& a, const String& b) {
   constexpr size_t kMaxWord = 18;
-  const size_t n = std::min(a.length(), kMaxWord);
-  const size_t m = std::min(b.length(), kMaxWord);
+  const size_t n = std::min<size_t>(a.length(), kMaxWord);
+  const size_t m = std::min<size_t>(b.length(), kMaxWord);
   uint8_t previous[kMaxWord + 1];
   uint8_t current[kMaxWord + 1];
   for (size_t j = 0; j <= m; ++j) previous[j] = static_cast<uint8_t>(j);
@@ -68,7 +68,7 @@ uint8_t editDistance(const String& a, const String& b) {
 bool wordNear(const String& word, const char* target) {
   const String expected(target);
   if (word == expected) return true;
-  const size_t longest = std::max(word.length(), expected.length());
+  const size_t longest = std::max<size_t>(word.length(), expected.length());
   if (longest < 4 || longest > 18) return false;
   const uint8_t distance = editDistance(word, expected);
   return distance <= (longest >= 8 ? 2 : 1);
