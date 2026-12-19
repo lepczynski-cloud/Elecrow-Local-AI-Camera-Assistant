@@ -89,7 +89,7 @@ h3 { margin-bottom: 10px; font-size: 1.35rem; }
 .button.wide { width: 100%; }
 .release-line { min-height: 1.6em; margin: 18px 0 0; color: var(--muted); font-size: .92rem; }
 .hero-photo { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 30px; background: var(--surface); box-shadow: 0 35px 100px rgba(0, 0, 0, .35); transform: rotate(1deg); }
-.hero-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.hero-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: left center; }
 
 .section { padding-block: 96px; }
 .section-heading { max-width: 790px; margin-bottom: 38px; }
