@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07131f">
+  <meta name="description" content="Update and configure the Elecrow Local AI Camera Assistant directly from a browser.">
+  <meta property="og:title" content="Elecrow Local AI Camera Assistant">
+  <meta property="og:description" content="Browser firmware updates, setup instructions and links to more ESP32 projects.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="./assets/device-camera-preview.webp">
+  <title>Elecrow Local AI Camera Assistant</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/site.css">
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+  <script defer src="./assets/site.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="Local Vision home">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>LOCAL VISION</span>
+    </a>
+    <nav aria-label="Primary navigation">
+      <a href="#update">Update</a>
+      <a href="#setup">Setup</a>
+      <a href="#projects">Projects</a>
+      <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">Blog</a>
+      <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">YouTube</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero shell">
+      <div class="hero-copy">
+        <p class="eyebrow">ESP32-S3 · ELECROW AI CAMERA MODULE</p>
+        <h1>Update the camera without rebuilding the project.</h1>
+        <p class="lead">Local Vision combines a camera, touchscreen controls and optional voice features in one small device. Use this page to install the latest firmware and keep the existing configuration.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#update">Update firmware</a>
+          <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant" target="_blank" rel="noopener noreferrer">View source</a>
+        </div>
+        <p class="release-line" id="heroRelease">Checking the latest published firmware...</p>
+      </div>
+      <figure class="hero-photo">
+        <img src="./assets/device-camera-preview.webp" alt="Elecrow Local AI Camera Assistant showing the live camera preview" width="1229" height="922">
+      </figure>
+    </section>
+
+    <section class="section update-section" id="update">
+      <div class="shell">
+        <div class="section-heading">
+          <p class="eyebrow">FIRMWARE</p>
+          <h2>Choose the operation that matches your device.</h2>
+          <p>Use desktop Chrome or Edge and a USB data cable. The browser will ask you to select the connected ESP32-S3 serial port.</p>
+        </div>
+
+        <div class="update-grid">
+          <article class="update-card recommended">
+            <span class="pill">RECOMMENDED</span>
+            <h3>Update and keep settings</h3>
+            <p>This writes the boot components and application without touching the NVS configuration partition.</p>
+            <div class="important">
+              <strong>Keep “Erase device” disabled.</strong>
+              <span>Wi-Fi, administrator password, pairing identity and device preferences will remain unchanged.</span>
+            </div>
+            <div class="installer-status" id="updateStatus" role="status">Checking firmware files...</div>
+            <div id="updateButton" hidden>
+              <esp-web-install-button manifest="./firmware/manifest-update.json">
+                <button class="button primary wide" type="button" slot="activate">Update device</button>
+                <span slot="unsupported">Use desktop Chrome or Edge.</span>
+                <span slot="not-allowed">Open this page over HTTPS.</span>
+              </esp-web-install-button>
+            </div>
+            <a class="download-link" id="updateDownload" href="./firmware/local-vision.update.bin" download hidden>Download application binary</a>
+          </article>
+
+          <article class="update-card">
+            <span class="pill secondary-pill">CLEAN INSTALL</span>
+            <h3>Install from scratch</h3>
+            <p>Use this for a new board, a changed partition layout or an intentional reset.</p>
+            <div class="warning">
+              <strong>This resets device configuration.</strong>
+              <span>You will need to configure Wi-Fi, change the administrator password and pair the gateway again.</span>
+            </div>
+            <div class="installer-status" id="factoryStatus" role="status">Checking firmware files...</div>
+            <div id="factoryButton" hidden>
+              <esp-web-install-button manifest="./firmware/manifest.json">
+                <button class="button quiet wide" type="button" slot="activate">Clean installation</button>
+                <span slot="unsupported">Use desktop Chrome or Edge.</span>
+                <span slot="not-allowed">Open this page over HTTPS.</span>
+              </esp-web-install-button>
+            </div>
+            <a class="download-link" id="factoryDownload" href="./firmware/local-vision.factory.bin" download hidden>Download factory binary</a>
+          </article>
+        </div>
+
+        <div class="update-notes">
+          <div><strong>1.</strong><span>Connect the device with a USB data cable.</span></div>
+          <div><strong>2.</strong><span>Hold BOOT, press RESET once, then release BOOT.</span></div>
+          <div><strong>3.</strong><span>Run the selected installer and restart the device when it completes.</span></div>
+        </div>
+        <p class="build-meta" id="buildMeta">Firmware metadata is being checked.</p>
+      </div>
+    </section>
+
+    <section class="section shell" id="setup">
+      <div class="section-heading">
+        <p class="eyebrow">DEVICE SETUP</p>
+        <h2>A temporary access point, only when you need it.</h2>
+        <p>The setup network is disabled during normal use. Open <strong>Setup AP</strong> on the Home screen or hold BOOT for five seconds. The access point closes automatically after five minutes.</p>
+      </div>
+
+      <div class="setup-grid">
+        <article>
+          <span>01</span>
+          <h3>Join the device network</h3>
+          <dl>
+            <div><dt>SSID</dt><dd><code>Local-Vision-XXXX</code></dd></div>
+            <div><dt>Default Wi-Fi password</dt><dd><code>localvision</code></dd></div>
+          </dl>
+        </article>
+        <article>
+          <span>02</span>
+          <h3>Open the setup page</h3>
+          <dl>
+            <div><dt>Address</dt><dd><code>http://192.168.4.1</code></dd></div>
+            <div><dt>Default login</dt><dd><code>admin / admin</code></dd></div>
+          </dl>
+          <p>The first login requires a new administrator password. Any non-empty password other than the documented default is accepted.</p>
+        </article>
+        <article>
+          <span>03</span>
+          <h3>Connect an existing gateway</h3>
+          <p>Enter its LAN IP address and port, then copy the generated device ID and pairing secret into that service. AI and voice servers are separate from this firmware repository.</p>
+          <a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant#connecting-an-existing-local-gateway" target="_blank" rel="noopener noreferrer">Read the interface guide</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="section gallery-section">
+      <div class="shell">
+        <div class="section-heading">
+          <p class="eyebrow">THE DEVICE</p>
+          <h2>Camera, assistant and controls on one touchscreen.</h2>
+        </div>
+        <div class="gallery">
+          <figure class="gallery-large">
+            <img src="./assets/device-camera-preview.webp" alt="Live camera preview on the Elecrow device" width="1229" height="922" loading="lazy">
+            <figcaption>Live local camera preview</figcaption>
+          </figure>
+          <figure>
+            <img src="./assets/device-home-screen.webp" alt="Local Vision home screen" width="922" height="691" loading="lazy">
+            <figcaption>Home and main controls</figcaption>
+          </figure>
+          <figure>
+            <img src="./assets/device-boot-screen.webp" alt="Local Vision startup screen" width="922" height="691" loading="lazy">
+            <figcaption>Clear startup status</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section projects-section" id="projects">
+      <div class="shell">
+        <div class="section-heading projects-heading">
+          <div>
+            <p class="eyebrow">MORE PROJECTS</p>
+            <h2>More tools from my workbench.</h2>
+          </div>
+          <div class="creator-links">
+            <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">Read the blog</a>
+            <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+          </div>
+        </div>
+        <div class="project-grid">
+          <a href="https://crowpanel-rotary-buddy.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+            <span>ESP32 DESKTOP DEVICE</span>
+            <h3>CrowPanel Rotary Buddy</h3>
+            <p>Animated desk companion and USB media controller.</p>
+          </a>
+          <a href="https://pocket-arcade.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+            <span>ESP32 GAMES</span>
+            <h3>CrowPanel Pocket Arcade</h3>
+            <p>Six touch-friendly games with browser installation.</p>
+          </a>
+          <a href="https://admintoolkit.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+            <span>BROWSER TOOLKIT</span>
+            <h3>Admin Toolkit</h3>
+            <p>Local-first utilities for networking, Linux and everyday admin work.</p>
+          </a>
+          <a href="https://github.com/lepczynski-cloud/esp32-e-paper-weather-station" target="_blank" rel="noopener noreferrer">
+            <span>ESP32 E-PAPER</span>
+            <h3>Weather Station</h3>
+            <p>Local weather display with additional wireless sensor nodes.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer shell">
+    <span>ELECROW LOCAL AI CAMERA ASSISTANT · MIT</span>
+    <span><a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">lepczynski.it</a> · <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">YouTube</a></span>
+  </footer>
+</body>
+</html>

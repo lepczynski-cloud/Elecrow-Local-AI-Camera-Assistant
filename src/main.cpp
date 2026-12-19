@@ -1,0 +1,1469 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+#include <algorithm>
+#include <utility>
+
+#include "app_config.h"
+#include "board_pins.h"
+#include "board/Audio.h"
+#include "board/BoardPower.h"
+#include "board/Camera.h"
+#include "board/Display.h"
+#include "config/ConfigPortal.h"
+#include "config/DeviceSettings.h"
+#include "hardware/BoardTouch.h"
+#include "hardware/BootGuard.h"
+#include "net/LocalAiClient.h"
+#include "ui/DeviceCommand.h"
+
+// Camera, TLS, JSON, audio and the touch UI are serialized in loopTask. The
+// larger stack avoids the stack-corruption risk observed in early camera builds.
+SET_LOOP_TASK_STACK_SIZE(32 * 1024);
+
+namespace {
+BoardPower boardPower;
+Display display;
+Camera camera;
+Audio audio(boardPower);
+DeviceSettingsStore settingsStore;
+ConfigPortal configPortal(settingsStore);
+LocalAiClient localAi;
+
+UiServiceState services;
+UiControlState controls;
+
+bool settingsReady = false;
+bool clientReady = false;
+bool gatewayReady = false;
+bool busy = false;
+bool previewEnabled = false;
+bool includeCameraInVoice = false;
+bool fatalStartupError = false;
+bool firstPreviewFrameLogged = false;
+bool voiceSessionActive = false;
+bool voiceListenScheduled = false;
+bool standbyActive = false;
+bool buttonConsumedByBlockingOperation = false;
+
+uint32_t voiceListenAt = 0;
+uint32_t lastGatewayAttempt = 0;
+uint32_t lastPreviewAt = 0;
+uint32_t lastRuntimeLogAt = 0;
+uint32_t lastPreviewErrorAt = 0;
+uint32_t lastInteractionAt = 0;
+uint32_t captureConfirmStartedAt = 0;
+uint8_t lastCaptureCountdown = 255;
+
+enum class ConversationKind : uint8_t { None, Vision, Voice };
+enum class PendingCapturePurpose : uint8_t { None, Vision, Voice };
+
+ConversationKind lastConversationKind = ConversationKind::None;
+PendingCapturePurpose pendingCapturePurpose = PendingCapturePurpose::None;
+OwnedBuffer pendingCameraFrame;
+CameraFrameInfo pendingCameraInfo;
+String pendingVoiceTranscript;
+
+constexpr size_t kRawFrameHeaderBytes = 12;
+
+const char* resetReasonName(const esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external reset";
+    case ESP_RST_SW: return "software reset";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep wake";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "SDIO reset";
+    default: return "unknown";
+  }
+}
+
+uint32_t loopStackFreeBytes() {
+  return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) *
+         static_cast<uint32_t>(sizeof(StackType_t));
+}
+
+void logRuntime(const char* point) {
+  Serial.printf(
+      "[runtime] %s heap=%u largest=%u psram=%u loop_stack_free=%u\n",
+      point, static_cast<unsigned>(ESP.getFreeHeap()),
+      static_cast<unsigned>(
+          heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+      static_cast<unsigned>(ESP.getFreePsram()),
+      static_cast<unsigned>(loopStackFreeBytes()));
+}
+
+bool polishLanguage() {
+  return settingsStore.current().assistantLanguage == AssistantLanguage::Polish;
+}
+
+String languageCode() {
+  return String(assistantLanguageCode(settingsStore.current().assistantLanguage));
+}
+
+String greetingText() {
+  return polishLanguage()
+             ? String("Jestem Twoim lokalnym asystentem AI. W czym moge Ci pomoc, szefie?")
+             : String("I am your local AI assistant. How can I help you, boss?");
+}
+
+String followUpText() {
+  return polishLanguage() ? String("Czy moge pomoc w czyms jeszcze?")
+                          : String("Can I help with anything else?");
+}
+
+String assistantAnswerForScreen(const String& answer) {
+  String output = answer;
+  const String followUp = followUpText();
+  if (output.indexOf(followUp) < 0) {
+    output += "\n\n";
+    output += followUp;
+  }
+  return output;
+}
+
+UiAssistantState assistantUiState() {
+  const DeviceSettings& settings = settingsStore.current();
+  UiAssistantState state;
+  state.model = settings.aiModel;
+  state.language = assistantLanguageName(settings.assistantLanguage);
+  state.continuousConversation = settings.continuousConversation;
+  state.visionAutoApply = settings.visionAutoApply;
+  state.standbyMinutes = settings.standbyMinutes;
+  return state;
+}
+
+UiControlState controlsFromSettings() {
+  const DeviceSettings& saved = settingsStore.current();
+  UiControlState state;
+  state.brightness = saved.brightness;
+  state.volume = saved.volume;
+  state.whiteLed = saved.whiteLed;
+  state.rgbPreset = saved.rgbPreset;
+  state.rgbLastPreset = saved.rgbLastPreset;
+  return state;
+}
+
+void noteInteraction() { lastInteractionAt = millis(); }
+
+void applyRgbPreset(const uint8_t preset) {
+  switch (preset % 7U) {
+    case 0: boardPower.setRgb(0, 0, 0); break;
+    case 1: boardPower.setRgb(0, 150, 220); break;
+    case 2: boardPower.setRgb(125, 35, 210); break;
+    case 3: boardPower.setRgb(0, 55, 220); break;
+    case 4: boardPower.setRgb(0, 190, 70); break;
+    case 5: boardPower.setRgb(230, 90, 0); break;
+    default: boardPower.setRgb(220, 15, 10); break;
+  }
+}
+
+void applyControls() {
+  const uint8_t backlight = static_cast<uint8_t>(
+      (static_cast<uint16_t>(controls.brightness) * 255U) / 100U);
+  boardPower.setBacklight(backlight);
+  boardPower.setSensorLed(controls.whiteLed);
+  applyRgbPreset(controls.rgbPreset);
+  audio.setVolume(controls.volume);
+  Serial.printf("[controls] brightness=%u volume=%u white=%s rgb=%u\n",
+                static_cast<unsigned>(controls.brightness),
+                static_cast<unsigned>(controls.volume),
+                controls.whiteLed ? "on" : "off",
+                static_cast<unsigned>(controls.rgbPreset));
+}
+
+void saveControls() {
+  String error;
+  if (!settingsStore.saveControls(controls.brightness, controls.volume,
+                                  controls.whiteLed, controls.rgbPreset, error)) {
+    Serial.println("[settings] control save failed: " + error);
+  }
+}
+
+
+void updateServiceStateFromRuntime() {
+  services.wifi = WiFi.status() == WL_CONNECTED;
+  if (!services.wifi) {
+    services.ai = false;
+    services.stt = false;
+    services.tts = false;
+  }
+}
+
+void clearPendingCapture() {
+  pendingCameraFrame.reset();
+  pendingCameraInfo = CameraFrameInfo{};
+  pendingCapturePurpose = PendingCapturePurpose::None;
+  pendingVoiceTranscript = "";
+  captureConfirmStartedAt = 0;
+  lastCaptureCountdown = 255;
+}
+
+void stopVoiceSession() {
+  voiceSessionActive = false;
+  voiceListenScheduled = false;
+  voiceListenAt = 0;
+  audio.cancelMicrophone();
+}
+
+void showHome() {
+  updateServiceStateFromRuntime();
+  stopVoiceSession();
+  previewEnabled = false;
+  clearPendingCapture();
+  display.showHome(services);
+  noteInteraction();
+}
+
+void showRecoverableError(const String& message) {
+  Serial.println("[error] " + message);
+  previewEnabled = false;
+  stopVoiceSession();
+  clearPendingCapture();
+  display.showError(message);
+  busy = false;
+  noteInteraction();
+}
+
+bool connectWifi(const bool showProgress);
+bool refreshGateway(const bool showProgress);
+
+void runConfigPortal(const String& reason) {
+  busy = true;
+  previewEnabled = false;
+  stopVoiceSession();
+  camera.end();
+  boardPower.setSpeakerMuted(true);
+
+  String error;
+  if (!configPortal.begin(error)) {
+    Serial.println("[setup] failed: " + error);
+    busy = false;
+    showRecoverableError(error);
+    return;
+  }
+
+  display.showPortal(configPortal.apSsid(), configPortal.apPassword(),
+                     settingsStore.current().adminPasswordIsDefault());
+  Serial.printf("[setup] reason=%s\n", reason.c_str());
+  Serial.printf("[setup] SSID=%s\n", configPortal.apSsid().c_str());
+  Serial.println("[setup] URL=http://192.168.4.1");
+  while (configPortal.handle()) {
+    display.tick();
+  }
+  configPortal.end();
+
+  busy = false;
+  services = UiServiceState{};
+  if (settingsStore.hasNetworkConfiguration()) {
+    if (WiFi.status() != WL_CONNECTED) connectWifi(false);
+    if (!clientReady) {
+      if (localAi.begin(settingsStore.current(), error)) {
+        clientReady = true;
+      } else {
+        Serial.println("[gateway] configuration error after setup window: " + error);
+      }
+    }
+    if (clientReady && WiFi.status() == WL_CONNECTED) refreshGateway(false);
+  }
+  applyControls();
+  showHome();
+}
+
+bool connectWifi(const bool showProgress) {
+  if (!settingsReady) return false;
+  const DeviceSettings& settings = settingsStore.current();
+
+  if (showProgress) {
+    display.showStartup("Connecting to private Wi-Fi...", services, 52);
+  }
+  Serial.printf("[wifi] connecting to SSID=%s\n", settings.wifiSsid.c_str());
+
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);
+  WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPassword.c_str());
+
+  const uint32_t startedAt = millis();
+  while (WiFi.status() != WL_CONNECTED &&
+         millis() - startedAt < app_config::WIFI_CONNECT_TIMEOUT_MS) {
+    display.tick();
+    delay(40);
+  }
+
+  services.wifi = WiFi.status() == WL_CONNECTED;
+  if (!services.wifi) {
+    Serial.printf("[wifi] connection failed, status=%d\n",
+                  static_cast<int>(WiFi.status()));
+    return false;
+  }
+
+  Serial.printf("[wifi] connected, IP=%s, RSSI=%d dBm\n",
+                WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  return true;
+}
+
+bool refreshGateway(const bool showProgress) {
+  if (!clientReady || WiFi.status() != WL_CONNECTED) {
+    gatewayReady = false;
+    updateServiceStateFromRuntime();
+    return false;
+  }
+
+  if (showProgress) {
+    display.showBusy("HEALTH", "Checking configured AI and voice services...");
+  }
+
+  String error;
+  gatewayReady = localAi.healthCheck(error);
+  services.wifi = true;
+  services.ai = gatewayReady && localAi.capabilities().aiReady;
+  services.stt = gatewayReady && localAi.capabilities().sttReady;
+  services.tts = gatewayReady && localAi.capabilities().ttsReady;
+  lastGatewayAttempt = millis();
+
+  if (!gatewayReady) {
+    Serial.println("[gateway] health check failed: " + error);
+    return false;
+  }
+
+  Serial.printf("[gateway] ready, default model=%s, STT=%s, TTS=%s\n",
+                localAi.capabilities().aiModel.c_str(),
+                services.stt ? "ready" : "offline",
+                services.tts ? "ready" : "offline");
+  if (!services.stt && localAi.capabilities().voiceError.length() > 0) {
+    Serial.println("[voice] " + localAi.capabilities().voiceError);
+  }
+  return true;
+}
+
+bool ensureGatewayReady(const bool requireVoice = false) {
+  if (WiFi.status() != WL_CONNECTED && !connectWifi(false)) {
+    showRecoverableError(
+        "Wi-Fi is offline. Hold BOOT for 5 seconds to open Wi-Fi setup.");
+    return false;
+  }
+
+  if (!gatewayReady || requireVoice) refreshGateway(false);
+  if (!gatewayReady || !services.ai) {
+    showRecoverableError(
+        "The configured local AI gateway is offline. Check its address and service status, then run Health.");
+    return false;
+  }
+  if (requireVoice && !services.stt) {
+    busy = false;
+    display.showVoice(services, includeCameraInVoice, false,
+                      "Configure or start the connected voice service, then reopen Voice.");
+    return false;
+  }
+  return true;
+}
+
+bool ensureCameraReady(const bool showBusyScreen) {
+  if (camera.ready()) return true;
+  if (showBusyScreen) {
+    display.showBusy("CAMERA", "Starting the local preview...");
+  }
+  logRuntime("before camera init");
+  String error;
+  if (!camera.begin(error)) {
+    logRuntime("camera init failed");
+    showRecoverableError(error);
+    return false;
+  }
+  logRuntime("after camera init");
+  return true;
+}
+
+bool userCancelCallback(void*) {
+  display.tick();
+  if (display.consumeAnyTouch()) return true;
+  if (digitalRead(board::ACTION_BUTTON) == LOW) {
+    buttonConsumedByBlockingOperation = true;
+    return true;
+  }
+  return false;
+}
+
+void audioLevelCallback(void*, const uint8_t levelPercent,
+                        const bool speechDetected) {
+  display.updateListeningLevel(levelPercent, speechDetected);
+  display.tick();
+}
+
+bool playAudioId(const String& audioId, bool& interrupted) {
+  interrupted = false;
+  if (!services.tts || audioId.length() == 0) return true;
+
+  OwnedBuffer speech;
+  String error;
+  if (!localAi.downloadAudio(audioId, speech, error)) {
+    Serial.println("[audio] download failed: " + error);
+    return false;
+  }
+  if (!audio.playWavInterruptible(speech.data(), speech.size(), error,
+                                  userCancelCallback, nullptr, interrupted)) {
+    Serial.println("[audio] playback failed: " + error);
+    return false;
+  }
+  return true;
+}
+
+bool speakText(const String& text, const bool appendFollowUp,
+               bool& interrupted) {
+  interrupted = false;
+  if (!services.tts || text.length() == 0) return true;
+  String audioId;
+  String error;
+  if (!localAi.synthesize(text, languageCode(), appendFollowUp, audioId, error)) {
+    Serial.println("[audio] local TTS unavailable: " + error);
+    return false;
+  }
+  return playAudioId(audioId, interrupted);
+}
+
+void scheduleNextVoiceListen(const uint32_t delayMs =
+                                 app_config::CONTINUOUS_LISTEN_DELAY_MS) {
+  if (!voiceSessionActive) return;
+  voiceListenScheduled = true;
+  voiceListenAt = millis() + delayMs;
+}
+
+void presentAssistantResponse(const AssistantResponse& response,
+                              const ConversationKind kind) {
+  Serial.printf(
+      "[assistant] request=%s model=%s answer_chars=%u transcript_chars=%u\n",
+      response.requestId.c_str(), response.model.c_str(),
+      static_cast<unsigned>(response.text.length()),
+      static_cast<unsigned>(response.transcript.length()));
+  lastConversationKind = kind;
+  const bool isVoice = kind == ConversationKind::Voice;
+  display.showConversation(response.transcript,
+                           assistantAnswerForScreen(response.text),
+                           isVoice ? "Ask again" : "New view",
+                           services.tts ? "Tap anywhere to stop speech"
+                                        : "Processed by your local model");
+
+  bool interrupted = false;
+  playAudioId(response.audioId, interrupted);
+  busy = false;
+  gatewayReady = true;
+  noteInteraction();
+
+  if (isVoice && voiceSessionActive &&
+      settingsStore.current().continuousConversation && !interrupted) {
+    scheduleNextVoiceListen();
+  } else if (isVoice && !settingsStore.current().continuousConversation) {
+    voiceSessionActive = false;
+  }
+}
+
+void presentLocalVoiceResult(const String& transcript, const String& answer,
+                             const bool appendFollowUp = true) {
+  lastConversationKind = ConversationKind::Voice;
+  const String screenText = appendFollowUp
+                                ? assistantAnswerForScreen(answer)
+                                : answer;
+  display.showConversation(transcript, screenText, "Ask again",
+                           services.tts ? "Tap anywhere to stop speech"
+                                        : "Command handled on the camera");
+  bool interrupted = false;
+  speakText(answer, appendFollowUp, interrupted);
+  busy = false;
+  noteInteraction();
+
+  if (voiceSessionActive && settingsStore.current().continuousConversation &&
+      !interrupted) {
+    scheduleNextVoiceListen();
+  } else if (!settingsStore.current().continuousConversation) {
+    voiceSessionActive = false;
+  }
+}
+
+void enterStandby() {
+  Serial.println("[standby] entering low-activity display mode");
+  stopVoiceSession();
+  previewEnabled = false;
+  clearPendingCapture();
+  camera.end();
+  display.showStandby();
+  delay(260);
+  boardPower.setBacklight(0);
+  standbyActive = true;
+  busy = false;
+}
+
+void wakeFromStandby() {
+  if (!standbyActive) return;
+  const uint8_t backlight = static_cast<uint8_t>(
+      (static_cast<uint16_t>(controls.brightness) * 255U) / 100U);
+  boardPower.setBacklight(backlight);
+  standbyActive = false;
+  delay(80);
+  showHome();
+  Serial.println("[standby] awake");
+}
+
+void applyVoiceDeviceCommand(const DeviceCommand& command,
+                             bool& standbyRequested) {
+  standbyRequested = false;
+  switch (command.type) {
+    case DeviceCommandType::Brightness:
+      controls.brightness = static_cast<uint8_t>(command.value);
+      break;
+    case DeviceCommandType::Volume:
+      controls.volume = static_cast<uint8_t>(command.value);
+      break;
+    case DeviceCommandType::WhiteLed:
+      controls.whiteLed = command.value != 0;
+      break;
+    case DeviceCommandType::RgbPreset:
+      controls.rgbPreset = static_cast<uint8_t>(command.value);
+      if (controls.rgbPreset > 0) controls.rgbLastPreset = controls.rgbPreset;
+      break;
+    case DeviceCommandType::Standby:
+      standbyRequested = true;
+      return;
+    case DeviceCommandType::None:
+      return;
+  }
+  applyControls();
+  saveControls();
+}
+
+void runAssistantQuery(const String& imageId, const String& transcript,
+                       const ConversationKind kind) {
+  busy = true;
+  display.showBusy("LOCAL AI",
+                   imageId.length() > 0 ? "Analyzing the confirmed camera frame..."
+                                        : "Answering your question locally...");
+  const char* prompt = imageId.length() > 0
+                           ? (transcript.length() > 0
+                                  ? app_config::VOICE_WITH_VISION_PROMPT
+                                  : app_config::VISION_PROMPT)
+                           : app_config::VOICE_PROMPT;
+  AssistantResponse response;
+  String error;
+  if (!localAi.ask(imageId, transcript, prompt,
+                   settingsStore.current().aiModel, languageCode(),
+                   services.tts, response, error)) {
+    showRecoverableError(error);
+    return;
+  }
+  presentAssistantResponse(response, kind);
+}
+
+void captureForConfirmation(const PendingCapturePurpose purpose,
+                            const String& voiceTranscript = "") {
+  if (busy) return;
+  busy = true;
+  previewEnabled = false;
+  clearPendingCapture();
+
+  if (!ensureCameraReady(false)) {
+    busy = false;
+    return;
+  }
+
+  display.showBusy("CAMERA", "Capturing one frame for confirmation...");
+  OwnedBuffer rawFrame;
+  CameraFrameInfo info;
+  String error;
+  logRuntime("before still capture");
+  if (!camera.captureRawFrame(rawFrame, info, error)) {
+    showRecoverableError(error);
+    return;
+  }
+  logRuntime("after still capture");
+
+  pendingCameraFrame = std::move(rawFrame);
+  pendingCameraInfo = info;
+  pendingCapturePurpose = purpose;
+  pendingVoiceTranscript = voiceTranscript;
+  const bool autoApply =
+      purpose == PendingCapturePurpose::Voice &&
+      settingsStore.current().visionAutoApply;
+  display.showCaptureConfirmation(
+      services, purpose == PendingCapturePurpose::Voice, autoApply,
+      autoApply ? 3 : 0,
+      purpose == PendingCapturePurpose::Voice
+          ? "Retake now or let auto-apply continue."
+          : "Check the image before sending it.");
+  if (pendingCameraFrame.size() <= kRawFrameHeaderBytes ||
+      !display.drawCameraFrame(pendingCameraFrame.data() + kRawFrameHeaderBytes,
+                               pendingCameraInfo.width,
+                               pendingCameraInfo.height)) {
+    showRecoverableError(
+        "The captured frame could not be shown for confirmation.");
+    return;
+  }
+  captureConfirmStartedAt = millis();
+  lastCaptureCountdown = 3;
+  Serial.printf("[camera] confirmation frame ready: purpose=%u bytes=%u auto=%s\n",
+                static_cast<unsigned>(purpose),
+                static_cast<unsigned>(pendingCameraFrame.size()),
+                autoApply ? "yes" : "no");
+  busy = false;
+  noteInteraction();
+}
+
+bool uploadPendingFrame(String& imageId, String& transcript,
+                        PendingCapturePurpose& purpose, String& error) {
+  imageId = "";
+  transcript = pendingVoiceTranscript;
+  purpose = pendingCapturePurpose;
+  if (purpose == PendingCapturePurpose::None || pendingCameraFrame.empty()) {
+    error = "No confirmed camera frame is available.";
+    return false;
+  }
+
+  display.showBusy("LOCAL VISION", "Sending the confirmed frame securely...");
+  const bool uploaded = localAi.uploadRawFrame(
+      pendingCameraFrame.data(), pendingCameraFrame.size(), imageId, error);
+  clearPendingCapture();
+  logRuntime(uploaded ? "after frame upload" : "frame upload failed");
+  return uploaded;
+}
+
+void confirmPendingCapture() {
+  if (busy || pendingCapturePurpose == PendingCapturePurpose::None) return;
+  busy = true;
+  previewEnabled = false;
+
+  if (!ensureGatewayReady(false)) {
+    busy = false;
+    return;
+  }
+
+  String imageId;
+  String transcript;
+  String error;
+  PendingCapturePurpose purpose = PendingCapturePurpose::None;
+  if (!uploadPendingFrame(imageId, transcript, purpose, error)) {
+    showRecoverableError(error);
+    return;
+  }
+
+  if (purpose == PendingCapturePurpose::Vision) {
+    runAssistantQuery(imageId, "", ConversationKind::Vision);
+  } else if (purpose == PendingCapturePurpose::Voice) {
+    runAssistantQuery(imageId, transcript, ConversationKind::Voice);
+  } else {
+    showRecoverableError("The confirmed frame had no pending action.");
+  }
+}
+
+void retakePendingCapture() {
+  const PendingCapturePurpose purpose = pendingCapturePurpose;
+  const String transcript = pendingVoiceTranscript;
+  clearPendingCapture();
+  captureForConfirmation(purpose == PendingCapturePurpose::None
+                             ? PendingCapturePurpose::Vision
+                             : purpose,
+                         transcript);
+}
+
+void startVoiceConversation(const bool playGreeting) {
+  if (busy) return;
+  busy = true;
+  previewEnabled = false;
+  clearPendingCapture();
+  display.showBusy("VOICE", "Checking local speech services...");
+  if (!ensureGatewayReady(true)) {
+    busy = false;
+    return;
+  }
+
+  voiceSessionActive = true;
+  voiceListenScheduled = false;
+  lastConversationKind = ConversationKind::Voice;
+
+  if (playGreeting) {
+    const String greeting = greetingText();
+    display.showConversation("", greeting, "Ask now",
+                             services.tts ? "Tap anywhere to stop greeting"
+                                          : "Continuous listening starts next");
+    bool interrupted = false;
+    speakText(greeting, false, interrupted);
+    busy = false;
+    noteInteraction();
+    if (interrupted) {
+      display.showConversation("", followUpText(), "Ask now",
+                               "Speech stopped");
+      return;
+    }
+  } else {
+    busy = false;
+  }
+  scheduleNextVoiceListen(playGreeting ? 450U : 50U);
+}
+
+void finishVoiceSession(const String& message = "") {
+  stopVoiceSession();
+  busy = false;
+  display.showVoice(services, includeCameraInVoice, false,
+                    message.length() > 0 ? message
+                                         : "Conversation stopped.");
+  noteInteraction();
+}
+
+void listenForOneUtterance() {
+  if (!voiceSessionActive || busy) return;
+  busy = true;
+  voiceListenScheduled = false;
+  display.showBusy("VOICE", polishLanguage()
+                                ? "Przygotowuje lokalny mikrofon..."
+                                : "Preparing the local microphone...");
+
+  OwnedBuffer recordedWav;
+  String error;
+  if (!audio.prepareMicrophone(error)) {
+    showRecoverableError(error);
+    return;
+  }
+  display.showListening(assistantLanguageName(
+                            settingsStore.current().assistantLanguage),
+                        includeCameraInVoice,
+                        polishLanguage() ? "Mow teraz..." : "Speak now...");
+  const AudioCaptureResult capture = audio.captureUtterance(
+      recordedWav, error, userCancelCallback, audioLevelCallback, nullptr);
+  if (capture == AudioCaptureResult::Cancelled) {
+    finishVoiceSession(polishLanguage() ? "Rozmowa zatrzymana."
+                                        : "Conversation stopped.");
+    return;
+  }
+  if (capture == AudioCaptureResult::NoSpeech) {
+    busy = false;
+    if (voiceSessionActive && settingsStore.current().continuousConversation) {
+      display.showListening(assistantLanguageName(
+                                settingsStore.current().assistantLanguage),
+                            includeCameraInVoice,
+                            polishLanguage() ? "Nadal slucham..."
+                                             : "Still listening...");
+      scheduleNextVoiceListen(350U);
+    } else {
+      finishVoiceSession(error);
+    }
+    return;
+  }
+  if (capture != AudioCaptureResult::Success) {
+    showRecoverableError(error);
+    return;
+  }
+
+  display.showBusy("LOCAL VOICE", "Sending speech to local transcription...");
+  String audioId;
+  if (!localAi.uploadAudio(recordedWav.data(), recordedWav.size(), audioId,
+                           error)) {
+    showRecoverableError(error);
+    return;
+  }
+  recordedWav.reset();
+
+  String transcript;
+  if (!localAi.transcribe(audioId, languageCode(), transcript, error)) {
+    Serial.println("[voice] transcription rejected: " + error);
+    busy = false;
+    if (voiceSessionActive && settingsStore.current().continuousConversation) {
+      display.showListening(assistantLanguageName(
+                                settingsStore.current().assistantLanguage),
+                            includeCameraInVoice,
+                            polishLanguage() ? "Nie zrozumialem. Sprobuj ponownie."
+                                             : "I did not catch that. Try again.");
+      scheduleNextVoiceListen(500U);
+    } else {
+      finishVoiceSession(error);
+    }
+    return;
+  }
+  Serial.println("[voice] transcript: " + transcript);
+  noteInteraction();
+
+  if (isStopConversationIntent(transcript)) {
+    const String answer = polishLanguage() ? String("Rozmowa zakonczona.")
+                                            : String("Conversation ended.");
+    voiceSessionActive = false;
+    presentLocalVoiceResult(transcript, answer, false);
+    return;
+  }
+
+  DeviceCommand command;
+  if (parseDeviceCommand(transcript,
+                         settingsStore.current().assistantLanguage, command)) {
+    bool standbyRequested = false;
+    applyVoiceDeviceCommand(command, standbyRequested);
+    Serial.printf("[controls] voice command accepted confidence=%u approximate=%s: %s\n",
+                  static_cast<unsigned>(command.confidence),
+                  command.approximate ? "yes" : "no",
+                  command.canonical.c_str());
+    presentLocalVoiceResult(transcript, command.acknowledgement, true);
+    if (standbyRequested) {
+      delay(250);
+      enterStandby();
+    }
+    return;
+  }
+
+  if (includeCameraInVoice || isVisionIntent(transcript)) {
+    busy = false;
+    captureForConfirmation(PendingCapturePurpose::Voice, transcript);
+    return;
+  }
+
+  runAssistantQuery("", transcript, ConversationKind::Voice);
+}
+
+void setControlAndRedraw(const UiAction action) {
+  switch (action) {
+    case UiAction::BrightnessDown:
+      controls.brightness = controls.brightness <= 10
+                                ? 10
+                                : static_cast<uint8_t>(controls.brightness - 10U);
+      break;
+    case UiAction::BrightnessUp:
+      controls.brightness = static_cast<uint8_t>(
+          std::min<unsigned>(100U, static_cast<unsigned>(controls.brightness) + 10U));
+      break;
+    case UiAction::VolumeDown:
+      controls.volume = controls.volume <= 10
+                            ? 0
+                            : static_cast<uint8_t>(controls.volume - 10U);
+      break;
+    case UiAction::VolumeUp:
+      controls.volume = static_cast<uint8_t>(
+          std::min<unsigned>(100U, static_cast<unsigned>(controls.volume) + 10U));
+      break;
+    case UiAction::ToggleWhiteLed:
+      controls.whiteLed = !controls.whiteLed;
+      break;
+    case UiAction::CycleRgbColor: {
+      uint8_t preset = controls.rgbPreset > 0 ? controls.rgbPreset
+                                              : controls.rgbLastPreset;
+      preset = preset >= 6 ? 1 : static_cast<uint8_t>(preset + 1U);
+      controls.rgbPreset = preset;
+      controls.rgbLastPreset = preset;
+      break;
+    }
+    case UiAction::ToggleRgb:
+      if (controls.rgbPreset > 0) {
+        controls.rgbLastPreset = controls.rgbPreset;
+        controls.rgbPreset = 0;
+      } else {
+        controls.rgbPreset =
+            controls.rgbLastPreset >= 1 && controls.rgbLastPreset <= 6
+                ? controls.rgbLastPreset
+                : 1;
+      }
+      break;
+    default:
+      return;
+  }
+
+  applyControls();
+  saveControls();
+  switch (display.screen()) {
+    case UiScreen::Brightness: display.showBrightness(controls); break;
+    case UiScreen::Volume: display.showVolume(controls); break;
+    case UiScreen::WhiteLed: display.showWhiteLed(controls); break;
+    case UiScreen::Rgb: display.showRgb(controls); break;
+    default: break;
+  }
+}
+
+bool updateAssistantPreferences(const String& model,
+                                const AssistantLanguage language,
+                                const bool continuousConversation,
+                                const bool visionAutoApply,
+                                const uint8_t standbyMinutes) {
+  String error;
+  if (!settingsStore.saveAssistantPreferences(
+          model, language, continuousConversation, visionAutoApply,
+          standbyMinutes, error)) {
+    Serial.println("[settings] assistant preference save failed: " + error);
+    return false;
+  }
+  return true;
+}
+
+void cycleModel() {
+  const uint8_t count = DeviceSettingsStore::allowedModelCount();
+  if (count == 0) return;
+  const DeviceSettings current = settingsStore.current();
+  uint8_t currentIndex = static_cast<uint8_t>(count - 1U);
+  for (uint8_t i = 0; i < count; ++i) {
+    if (current.aiModel == DeviceSettingsStore::allowedModelAt(i)) {
+      currentIndex = i;
+      break;
+    }
+  }
+  updateAssistantPreferences(
+      DeviceSettingsStore::allowedModelAt(
+          static_cast<uint8_t>((currentIndex + 1U) % count)),
+      current.assistantLanguage, current.continuousConversation,
+      current.visionAutoApply, current.standbyMinutes);
+}
+
+void cycleStandbyTimeout() {
+  static constexpr uint8_t values[] = {0, 1, 2, 5, 10};
+  static constexpr size_t valueCount = sizeof(values) / sizeof(values[0]);
+  const DeviceSettings current = settingsStore.current();
+  size_t index = 0;
+  for (size_t i = 0; i < valueCount; ++i) {
+    if (current.standbyMinutes == values[i]) {
+      index = i;
+      break;
+    }
+  }
+  updateAssistantPreferences(
+      current.aiModel, current.assistantLanguage,
+      current.continuousConversation, current.visionAutoApply,
+      values[(index + 1U) % valueCount]);
+}
+
+
+uint8_t primaryScreenIndex(const UiScreen screen) {
+  switch (screen) {
+    case UiScreen::Camera:
+    case UiScreen::CaptureConfirm:
+      return 0;
+    case UiScreen::Voice:
+    case UiScreen::Listening:
+    case UiScreen::Conversation:
+      return 1;
+    case UiScreen::ControlsSound:
+    case UiScreen::ControlsLights:
+    case UiScreen::Brightness:
+    case UiScreen::Volume:
+    case UiScreen::WhiteLed:
+    case UiScreen::Rgb:
+      return 2;
+    case UiScreen::Settings:
+    case UiScreen::AssistantSettings:
+    case UiScreen::BehaviorSettings:
+    case UiScreen::NetworkSettings:
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+void openPrimaryScreen(const uint8_t requestedIndex) {
+  const uint8_t index = requestedIndex % 4U;
+  previewEnabled = false;
+  stopVoiceSession();
+  clearPendingCapture();
+
+  switch (index) {
+    case 0:
+      Serial.println("[ui] opening Camera");
+      if (ensureCameraReady(true)) {
+        previewEnabled = true;
+        lastPreviewAt = 0;
+        firstPreviewFrameLogged = false;
+        display.showCamera(true, services,
+                           "Preview remains local until Analyze.");
+      }
+      break;
+    case 1:
+      display.showBusy("VOICE", "Refreshing local Voice status...");
+      refreshGateway(false);
+      busy = false;
+      display.showVoice(services, includeCameraInVoice, false,
+                        services.stt ? "Tap Start conversation."
+                                     : "Connect the configured voice service first.");
+      break;
+    case 2:
+      display.showControlsSound(controls, services);
+      break;
+    default:
+      display.showSettings(assistantUiState(), services);
+      break;
+  }
+}
+
+void navigatePrimary(const bool forward) {
+  const UiScreen current = display.screen();
+  uint8_t index = primaryScreenIndex(current);
+  if (current == UiScreen::Home) {
+    index = forward ? 0U : 3U;
+  } else {
+    index = forward ? static_cast<uint8_t>((index + 1U) % 4U)
+                    : static_cast<uint8_t>((index + 3U) % 4U);
+  }
+  openPrimaryScreen(index);
+}
+
+void handleBackAction() {
+  previewEnabled = false;
+  switch (display.screen()) {
+    case UiScreen::Brightness:
+    case UiScreen::Volume:
+      display.showControlsSound(controls, services);
+      break;
+    case UiScreen::WhiteLed:
+    case UiScreen::Rgb:
+      display.showControlsLights(controls, services);
+      break;
+    case UiScreen::BehaviorSettings:
+      display.showAssistantSettings(assistantUiState());
+      break;
+    case UiScreen::AssistantSettings:
+    case UiScreen::NetworkSettings:
+      display.showSettings(assistantUiState(), services);
+      break;
+    case UiScreen::CaptureConfirm:
+      if (pendingCapturePurpose == PendingCapturePurpose::Voice) {
+        clearPendingCapture();
+        display.showVoice(services, includeCameraInVoice, voiceSessionActive,
+                          "Image selection cancelled.");
+      } else {
+        clearPendingCapture();
+        previewEnabled = camera.ready();
+        display.showCamera(previewEnabled, services,
+                           "Frame selection cancelled.");
+      }
+      break;
+    case UiScreen::Listening:
+      finishVoiceSession();
+      break;
+    case UiScreen::Camera:
+    case UiScreen::Voice:
+    case UiScreen::ControlsSound:
+    case UiScreen::ControlsLights:
+    case UiScreen::Settings:
+    case UiScreen::Conversation:
+    case UiScreen::Error:
+      showHome();
+      break;
+    default:
+      showHome();
+      break;
+  }
+  noteInteraction();
+}
+
+void processUiAction(const UiAction action) {
+  if (action == UiAction::None || fatalStartupError) return;
+  noteInteraction();
+
+  if (action == UiAction::Wake) {
+    wakeFromStandby();
+    return;
+  }
+  if (busy) return;
+
+  switch (action) {
+    case UiAction::Back:
+      handleBackAction();
+      break;
+    case UiAction::BackHome:
+      saveControls();
+      showHome();
+      break;
+    case UiAction::NavigateNext:
+      navigatePrimary(true);
+      break;
+    case UiAction::NavigatePrevious:
+      navigatePrimary(false);
+      break;
+    case UiAction::OpenCamera:
+      openPrimaryScreen(0);
+      break;
+    case UiAction::OpenVoice:
+      openPrimaryScreen(1);
+      break;
+    case UiAction::OpenControls:
+      openPrimaryScreen(2);
+      break;
+    case UiAction::OpenSettings:
+      openPrimaryScreen(3);
+      break;
+    case UiAction::AskView:
+      captureForConfirmation(PendingCapturePurpose::Vision);
+      break;
+    case UiAction::TogglePreview:
+      previewEnabled = !previewEnabled;
+      display.showCamera(previewEnabled, services,
+                         previewEnabled ? "Live preview is active."
+                                        : "Preview paused.");
+      break;
+    case UiAction::ConfirmAnalyze:
+      confirmPendingCapture();
+      break;
+    case UiAction::RetakeFrame:
+      retakePendingCapture();
+      break;
+    case UiAction::StartConversation:
+      startVoiceConversation(true);
+      break;
+    case UiAction::StopConversation:
+      finishVoiceSession();
+      break;
+    case UiAction::ToggleVoiceCamera:
+      includeCameraInVoice = !includeCameraInVoice;
+      display.showVoice(services, includeCameraInVoice, voiceSessionActive,
+                        includeCameraInVoice
+                            ? "Every question can include a confirmed frame."
+                            : "Vision phrases still open the camera automatically.");
+      break;
+    case UiAction::ShowSoundControls:
+      display.showControlsSound(controls, services);
+      break;
+    case UiAction::ShowLightControls:
+      display.showControlsLights(controls, services);
+      break;
+    case UiAction::OpenBrightness:
+      display.showBrightness(controls);
+      break;
+    case UiAction::OpenVolume:
+      display.showVolume(controls);
+      break;
+    case UiAction::OpenWhiteLed:
+      display.showWhiteLed(controls);
+      break;
+    case UiAction::OpenRgb:
+      display.showRgb(controls);
+      break;
+    case UiAction::BrightnessDown:
+    case UiAction::BrightnessUp:
+    case UiAction::VolumeDown:
+    case UiAction::VolumeUp:
+    case UiAction::ToggleWhiteLed:
+    case UiAction::CycleRgbColor:
+    case UiAction::ToggleRgb:
+      setControlAndRedraw(action);
+      break;
+    case UiAction::OpenAssistantSettings:
+      display.showAssistantSettings(assistantUiState());
+      break;
+    case UiAction::OpenBehaviorSettings:
+      display.showBehaviorSettings(assistantUiState());
+      break;
+    case UiAction::OpenNetworkSettings:
+      display.showNetworkSettings(WiFi.localIP().toString(),
+                                  localAi.gatewayDescription(), services);
+      break;
+    case UiAction::ToggleLanguage: {
+      const DeviceSettings current = settingsStore.current();
+      const AssistantLanguage next =
+          current.assistantLanguage == AssistantLanguage::English
+              ? AssistantLanguage::Polish
+              : AssistantLanguage::English;
+      updateAssistantPreferences(
+          current.aiModel, next, current.continuousConversation,
+          current.visionAutoApply, current.standbyMinutes);
+      display.showAssistantSettings(assistantUiState());
+      break;
+    }
+    case UiAction::NextModel:
+      cycleModel();
+      display.showAssistantSettings(assistantUiState());
+      break;
+    case UiAction::ToggleContinuous: {
+      const DeviceSettings current = settingsStore.current();
+      updateAssistantPreferences(
+          current.aiModel, current.assistantLanguage,
+          !current.continuousConversation, current.visionAutoApply,
+          current.standbyMinutes);
+      display.showBehaviorSettings(assistantUiState());
+      break;
+    }
+    case UiAction::ToggleVisionAutoApply: {
+      const DeviceSettings current = settingsStore.current();
+      updateAssistantPreferences(
+          current.aiModel, current.assistantLanguage,
+          current.continuousConversation, !current.visionAutoApply,
+          current.standbyMinutes);
+      display.showBehaviorSettings(assistantUiState());
+      break;
+    }
+    case UiAction::CycleStandby:
+      cycleStandbyTimeout();
+      display.showBehaviorSettings(assistantUiState());
+      break;
+    case UiAction::RefreshHealth:
+      display.showBusy("HEALTH", "Checking Wi-Fi, AI and voice services...");
+      if (WiFi.status() != WL_CONNECTED) connectWifi(false);
+      refreshGateway(false);
+      busy = false;
+      display.showNetworkSettings(WiFi.localIP().toString(),
+                                  localAi.gatewayDescription(), services);
+      break;
+    case UiAction::OpenPortal:
+      runConfigPortal("Configuration requested from the touchscreen");
+      break;
+    case UiAction::AskAgain:
+      if (lastConversationKind == ConversationKind::Voice) {
+        voiceSessionActive = true;
+        scheduleNextVoiceListen(50U);
+      } else {
+        clearPendingCapture();
+        if (ensureCameraReady(true)) {
+          previewEnabled = true;
+          lastPreviewAt = 0;
+          display.showCamera(true, services,
+                             "Frame a new view, then tap Analyze.");
+        }
+      }
+      break;
+    case UiAction::None:
+    case UiAction::Wake:
+      break;
+  }
+}
+
+void updatePreview() {
+  if (busy || !previewEnabled || display.screen() != UiScreen::Camera) return;
+  const uint32_t now = millis();
+  if (now - lastPreviewAt < app_config::PREVIEW_INTERVAL_MS) return;
+  lastPreviewAt = now;
+
+  String error;
+  camera_fb_t* frame = camera.acquireFrame(error);
+  if (frame == nullptr) {
+    if (now - lastPreviewErrorAt > 2000U) {
+      Serial.println("[camera] preview frame failed: " + error);
+      lastPreviewErrorAt = now;
+    }
+    return;
+  }
+
+  const uint16_t frameWidth = static_cast<uint16_t>(frame->width);
+  const uint16_t frameHeight = static_cast<uint16_t>(frame->height);
+  const bool rendered =
+      display.drawCameraFrame(frame->buf, frameWidth, frameHeight);
+  camera.releaseFrame(frame);
+  if (rendered && !firstPreviewFrameLogged) {
+    firstPreviewFrameLogged = true;
+    Serial.printf("[camera] first preview frame rendered: %ux%u\n",
+                  static_cast<unsigned>(frameWidth),
+                  static_cast<unsigned>(frameHeight));
+    logRuntime("first preview frame rendered");
+  }
+}
+
+void updateCaptureAutoApply() {
+  if (busy || display.screen() != UiScreen::CaptureConfirm ||
+      pendingCapturePurpose != PendingCapturePurpose::Voice ||
+      !settingsStore.current().visionAutoApply || captureConfirmStartedAt == 0) {
+    return;
+  }
+  const uint32_t elapsed = millis() - captureConfirmStartedAt;
+  if (elapsed >= app_config::VISION_AUTO_APPLY_MS) {
+    Serial.println("[camera] voice vision auto-apply confirmed the frame");
+    confirmPendingCapture();
+    return;
+  }
+  const uint8_t remaining = static_cast<uint8_t>(
+      3U - std::min<uint32_t>(2U, elapsed / 1000U));
+  if (remaining != lastCaptureCountdown) {
+    lastCaptureCountdown = remaining;
+    display.updateCaptureCountdown(remaining, true);
+  }
+}
+
+void processPhysicalButton() {
+  static int lastReading = HIGH;
+  static int stableState = HIGH;
+  static uint32_t changedAt = 0;
+  static uint32_t pressedAt = 0;
+  static bool longPressHandled = false;
+
+  const uint32_t now = millis();
+  const int reading = digitalRead(board::ACTION_BUTTON);
+  if (reading != lastReading) {
+    lastReading = reading;
+    changedAt = now;
+  }
+  if (now - changedAt < app_config::BUTTON_DEBOUNCE_MS ||
+      reading == stableState) {
+    if (stableState == LOW && !longPressHandled && pressedAt != 0 && !busy &&
+        now - pressedAt >= app_config::BUTTON_LONG_PRESS_MS) {
+      longPressHandled = true;
+      buttonConsumedByBlockingOperation = true;
+      runConfigPortal("BOOT held for 5 seconds");
+    }
+    return;
+  }
+
+  stableState = reading;
+  if (stableState == LOW) {
+    pressedAt = now;
+    longPressHandled = false;
+  } else {
+    if (buttonConsumedByBlockingOperation) {
+      buttonConsumedByBlockingOperation = false;
+      pressedAt = 0;
+      return;
+    }
+    if (!longPressHandled && pressedAt != 0) {
+      Serial.println("[button] BOOT short press");
+      if (standbyActive) {
+        wakeFromStandby();
+      } else if (voiceSessionActive) {
+        finishVoiceSession();
+      } else {
+        handleBackAction();
+      }
+    }
+    pressedAt = 0;
+  }
+}
+
+void processStandbyTimer() {
+  if (standbyActive || busy || voiceSessionActive || fatalStartupError) return;
+  const uint8_t minutes = settingsStore.current().standbyMinutes;
+  if (minutes == 0) return;
+  const uint32_t timeout = static_cast<uint32_t>(minutes) * 60UL * 1000UL;
+  if (millis() - lastInteractionAt >= timeout) enterStandby();
+}
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(120);
+  boot_guard::begin();
+
+  delay(650);
+  Serial.println();
+  Serial.printf("%s %s\n", app_config::FIRMWARE_NAME,
+                app_config::FIRMWARE_VERSION);
+  const esp_reset_reason_t reason = esp_reset_reason();
+  Serial.printf("[boot] reset_reason=%d (%s)\n", static_cast<int>(reason),
+                resetReasonName(reason));
+  Serial.printf("[boot] loop stack configured=%u bytes\n", 32U * 1024U);
+
+  pinMode(board::ACTION_BUTTON, INPUT_PULLUP);
+
+  if (!boardPower.begin()) {
+    Serial.println("[warning] continuing without AW9523 light/audio controls");
+  }
+  if (!display.begin()) {
+    Serial.println("[fatal] display initialization failed");
+    fatalStartupError = true;
+    return;
+  }
+
+  boardPower.setBacklight(app_config::LCD_BACKLIGHT);
+  boardPower.setSpeakerMuted(true);
+  boardPower.setSensorLed(false);
+  boardPower.setRgb(0, 0, 0);
+  display.playBootAnimation();
+  display.showStartup("Validating local configuration...", services, 22);
+
+  if (!psramFound()) {
+    fatalStartupError = true;
+    display.showError(
+        "PSRAM was not detected. Use the qio_opi PlatformIO environment.");
+    return;
+  }
+  Serial.printf("[memory] PSRAM total=%u free=%u\n",
+                static_cast<unsigned>(ESP.getPsramSize()),
+                static_cast<unsigned>(ESP.getFreePsram()));
+
+  String error;
+  if (!settingsStore.begin(error)) {
+    fatalStartupError = true;
+    display.showError(error);
+    return;
+  }
+  settingsReady = true;
+  controls = controlsFromSettings();
+  applyControls();
+
+  if (!settingsStore.hasNetworkConfiguration()) {
+    runConfigPortal("First-time network and gateway setup");
+    if (!settingsStore.hasNetworkConfiguration()) {
+      services = UiServiceState{};
+      showHome();
+      lastGatewayAttempt = millis();
+      lastRuntimeLogAt = millis();
+      lastInteractionAt = millis();
+      logRuntime("setup complete without network configuration");
+      return;
+    }
+  }
+
+  if (!localAi.begin(settingsStore.current(), error)) {
+    fatalStartupError = true;
+    display.showError(error);
+    return;
+  }
+  clientReady = true;
+  logRuntime("startup configuration ready");
+
+  if (!connectWifi(true)) {
+    services = UiServiceState{};
+    display.showStartup(
+        "Wi-Fi is unavailable. Open Setup AP on Home to change settings.",
+        services, 100);
+    delay(700);
+    showHome();
+  } else {
+    display.showStartup("Checking configured AI and voice services...", services,
+                        84);
+    refreshGateway(false);
+    display.showStartup(
+        gatewayReady ? "Configured local services are ready."
+                     : "The camera is ready; configured services are offline.",
+        services, 100);
+    delay(350);
+    showHome();
+  }
+
+  lastGatewayAttempt = millis();
+  lastRuntimeLogAt = millis();
+  lastInteractionAt = millis();
+  logRuntime("setup complete");
+}
+
+void loop() {
+  static bool bootMarkedStable = false;
+  if (!bootMarkedStable && millis() > 15000U) {
+    boot_guard::markStable();
+    bootMarkedStable = true;
+    Serial.println("[boot] runtime marked stable");
+  }
+
+  processPhysicalButton();
+  if (fatalStartupError) {
+    display.tick();
+    delay(20);
+    return;
+  }
+
+  if (standbyActive) {
+    processUiAction(display.pollAction());
+    delay(20);
+    return;
+  }
+
+  display.tick();
+  processUiAction(display.pollAction());
+  updatePreview();
+  updateCaptureAutoApply();
+
+  if (voiceSessionActive && voiceListenScheduled && !busy &&
+      static_cast<int32_t>(millis() - voiceListenAt) >= 0) {
+    listenForOneUtterance();
+  }
+
+  processStandbyTimer();
+
+  const uint32_t now = millis();
+  if (now - lastRuntimeLogAt >= 30000U) {
+    lastRuntimeLogAt = now;
+    logRuntime("periodic");
+  }
+
+  delay(4);
+}

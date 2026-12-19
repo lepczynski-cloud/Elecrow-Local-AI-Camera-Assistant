@@ -1,0 +1,55 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "generated_version.h"
+
+namespace app_config {
+
+inline constexpr char FIRMWARE_NAME[] = "Elecrow Local AI Camera Assistant";
+inline constexpr char FIRMWARE_VERSION[] = LOCAL_VISION_VERSION;
+
+inline constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 30000;
+inline constexpr uint32_t SERVER_REQUEST_TIMEOUT_MS = 120000;
+inline constexpr uint32_t SERVER_CONNECT_TIMEOUT_MS = 3500;
+inline constexpr uint32_t SERVER_RETRY_INTERVAL_MS = 15000;
+inline constexpr uint32_t BUTTON_DEBOUNCE_MS = 55;
+inline constexpr uint32_t BUTTON_DOUBLE_CLICK_MS = 450;
+inline constexpr uint32_t BUTTON_LONG_PRESS_MS = 5000;
+inline constexpr uint32_t CONFIG_PORTAL_TIMEOUT_MS = 5UL * 60UL * 1000UL;
+
+inline constexpr uint32_t AUDIO_SAMPLE_RATE = 16000;
+inline constexpr uint32_t AUDIO_RECORD_SECONDS = 6;  // legacy fixed recording path
+inline constexpr uint32_t MICROPHONE_WARMUP_MS = 650;
+inline constexpr uint32_t MICROPHONE_SPEAK_CUE_MS = 180;
+inline constexpr uint32_t VOICE_WAIT_FOR_SPEECH_MS = 20000;
+inline constexpr uint32_t VOICE_MAX_UTTERANCE_MS = 12000;
+inline constexpr uint32_t VOICE_END_SILENCE_MS = 900;
+inline constexpr uint32_t VOICE_MIN_SPEECH_MS = 420;
+inline constexpr uint32_t VOICE_PREROLL_MS = 320;
+inline constexpr uint32_t CONTINUOUS_LISTEN_DELAY_MS = 900;
+inline constexpr uint32_t VISION_AUTO_APPLY_MS = 3000;
+inline constexpr uint32_t DEFAULT_STANDBY_MS = 2UL * 60UL * 1000UL;
+inline constexpr size_t MAX_JPEG_BYTES = 700 * 1024;
+inline constexpr size_t MAX_RAW_FRAME_BYTES = 640 * 480 * 2;
+inline constexpr size_t MAX_RAW_FRAME_PACKET_BYTES = MAX_RAW_FRAME_BYTES + 12;
+inline constexpr size_t MAX_WAV_UPLOAD_BYTES = 512 * 1024;
+inline constexpr size_t MAX_WAV_DOWNLOAD_BYTES = 2 * 1024 * 1024;
+inline constexpr size_t MAX_JSON_RESPONSE_BYTES = 24 * 1024;
+
+inline constexpr uint8_t JPEG_QUALITY = 80;
+inline constexpr uint8_t LCD_BACKLIGHT = 180;
+inline constexpr uint32_t PREVIEW_INTERVAL_MS = 250;
+
+inline constexpr char VISION_PROMPT[] =
+    "Describe the current camera image in one or two short sentences. Mention only the most "
+    "important visible object, text, condition, or issue. Do not add a long introduction.";
+inline constexpr char VOICE_PROMPT[] =
+    "Answer the user's spoken question directly and concisely. Do not claim to see the camera "
+    "unless an image is attached.";
+inline constexpr char VOICE_WITH_VISION_PROMPT[] =
+    "Use the attached current camera frame to answer the user's spoken question in one or two "
+    "short sentences. Do not say that you cannot see the image and do not invent details.";
+
+}  // namespace app_config

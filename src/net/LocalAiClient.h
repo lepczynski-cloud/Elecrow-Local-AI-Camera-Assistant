@@ -1,0 +1,89 @@
+#pragma once
+
+#include <Arduino.h>
+#include <NetworkClient.h>
+
+#include "config/DeviceSettings.h"
+#include "owned_buffer.h"
+
+struct AssistantResponse {
+  String text;
+  String transcript;
+  String audioId;
+  String requestId;
+  String model;
+  String language;
+};
+
+struct GatewayCapabilities {
+  bool aiReady = false;
+  bool sttReady = false;
+  bool ttsReady = false;
+  String aiModel;
+  String aiError;
+  String voiceError;
+};
+
+class LocalAiClient {
+ public:
+  bool begin(const DeviceSettings& settings, String& error);
+  bool healthCheck(String& error);
+
+  bool uploadImage(const uint8_t* data, size_t size, String& blobId,
+                   String& error);
+  bool uploadRawFrame(const uint8_t* data, size_t size, String& blobId,
+                      String& error);
+  bool uploadAudio(const uint8_t* data, size_t size, String& blobId,
+                   String& error);
+
+  // Voice is split into deterministic stages. This lets firmware detect
+  // allow-listed device commands and camera intent before involving the LLM.
+  bool transcribe(const String& audioId, const String& language,
+                  String& transcript, String& error);
+  bool ask(const String& imageId, const String& transcript,
+           const String& prompt, const String& model, const String& language,
+           bool synthesize, AssistantResponse& response, String& error);
+  bool synthesize(const String& text, const String& language,
+                  bool appendFollowUp, String& audioId, String& error);
+  bool downloadAudio(const String& audioId, OwnedBuffer& wav, String& error);
+
+  bool usesTls() const { return settings_.useTls; }
+  IPAddress serverAddress() const { return settings_.gatewayIp; }
+  uint16_t serverPort() const { return settings_.gatewayPort; }
+  uint16_t timePort() const { return settings_.timePort; }
+  const GatewayCapabilities& capabilities() const { return capabilities_; }
+  String gatewayDescription() const;
+
+ private:
+  bool synchronizeTime(String& error);
+  bool isSafeBlobId(const String& value) const;
+  bool signedStringRequest(const String& method, const String& path,
+                           const char* contentType, const uint8_t* body,
+                           size_t bodySize, String& responseBody, String& error);
+  bool signedBinaryGet(const String& path, size_t maximumBytes,
+                       OwnedBuffer& output, String& error);
+  bool performStringRequest(NetworkClient& client,
+                            const String& requestBaseUrl,
+                            const String& targetDescription,
+                            const String& method, const String& path,
+                            const char* contentType, const uint8_t* body,
+                            size_t bodySize, String& responseBody,
+                            String& error);
+  bool performBinaryGet(NetworkClient& client, const String& path,
+                        size_t maximumBytes, OwnedBuffer& output,
+                        String& error);
+  bool addSignatureHeaders(class HTTPClient& http, const String& method,
+                           const String& path, const uint8_t* body,
+                           size_t bodySize, String& requestNonce,
+                           String& error);
+  bool verifyResponseSignature(int statusCode, const String& path,
+                               const String& requestNonce, const uint8_t* body,
+                               size_t bodySize, const String& bodyHashHeader,
+                               const String& signatureHeader, String& error);
+
+  DeviceSettings settings_;
+  GatewayCapabilities capabilities_;
+  String baseUrl_;
+  bool timeSynchronized_ = false;
+  bool ready_ = false;
+};

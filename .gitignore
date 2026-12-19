@@ -1,0 +1,27 @@
+# PlatformIO, local build environments and IDE files
+.pio/
+.platformio/
+.build-venv/
+.venv/
+.idea/
+.vscode/
+cmake-build-*/
+.clangd/
+compile_commands.json
+
+# Generated website firmware
+web/firmware/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS and editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Release archives
+*.zip
+*.sha256

@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.7.0
+
+### Repository and website
+
+- narrowed the repository to the camera firmware, browser update page and connection documentation;
+- kept external AI and optional voice services independent from the device package;
+- refocused the static page on firmware updates, setup instructions, other projects, the blog and YouTube;
+- kept a single device firmware build and a small website export step.
+
+### Device setup
+
+- added a visible **Setup AP** action to the Home screen;
+- changed the setup AP to be off during normal operation;
+- added automatic AP shutdown after five minutes;
+- kept automatic AP startup only for an unconfigured device;
+- documented the default AP password `localvision`;
+- added administrator login with default credentials `admin / admin`;
+- required a password change after the first default login;
+- accepted any non-empty administrator password other than the documented default, without minimum-length or complexity rules;
+- preserved the option to open setup by holding BOOT for five seconds.
+
+### Firmware updates
+
+- added a normal browser update manifest that writes boot components and the application separately without touching the NVS partition;
+- retained an explicit installer erase choice for users who intentionally want a clean reset;
+- kept a separate merged factory image for new devices and recovery;
+- synchronized the camera and release version through the repository `VERSION` file.
+- reserved `0xE000` to `0xFFFF` for OTA boot data so the browser update image does not overlap another data partition.
+- generated browser-installable boot images with a DIO boot header, as required for a prebuilt image that cannot be patched during browser flashing.
+
+### Touch and navigation
+
+- aligned touch geometry with the 240 x 284 display;
+- removed the obsolete vertical coordinate offset;
+- dispatched taps after finger release;
+- separated brightness, volume, white LED and RGB hit areas;
+- added left and right swipes between Camera, Voice, Controls and Settings;
+- added swipe up to save changes and return Home;
+- highlighted the active bottom navigation icon.
+
+## 0.5.0
+
+Initial supplied PlatformIO version with camera preview, local assistant requests, voice flow, display controls and local gateway communication.
