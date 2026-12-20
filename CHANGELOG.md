@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0
+
+- clarified the website hero so the project is immediately presented as a local AI camera with a built-in voice and vision assistant;
+- reduced the oversized top heading and refocused the page on firmware updates, setup, LocalAI connection and the creator's other projects;
+- added direct support for the official LocalAI API for general chat, image understanding, speech transcription and spoken responses;
+- documented the official Docker Compose quick start and official CPU, NVIDIA, AMD, Intel and Vulkan container images without bundling server code;
+- retained the signed compatibility gateway for existing installations and documented how another compatible LAN server can be used;
+- added editable device name and setup AP SSID;
+- kept `admin / admin` as a permitted default without password length or complexity enforcement;
+- stopped the setup AP from opening automatically on first boot;
+- added upward-swipe exit from the AP screen and retained the five-minute automatic AP timeout;
+- documented Home, Camera, Voice, Controls, Settings and Setup AP pages together with all supported gestures;
+- preserved NVS settings during normal firmware updates and kept clean installation as the explicit reset path.
+
 ## 0.7.3
 
 - Fixed ESP32 compiler type deduction in LovyanGFX text centering by specifying `int32_t` explicitly for both `std::max` calls.

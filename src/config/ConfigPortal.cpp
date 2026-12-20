@@ -1,7 +1,6 @@
 #include "ConfigPortal.h"
 
 #include <WiFi.h>
-#include <cstdio>
 #include <esp_system.h>
 
 #include "app_config.h"
@@ -13,20 +12,20 @@ constexpr char kSessionCookie[] = "lv_session";
 
 String pageShell(const String& title, const String& content) {
   String page;
-  page.reserve(content.length() + 3900);
+  page.reserve(content.length() + 4700);
   page += F("<!doctype html><html lang='en'><head><meta charset='utf-8'>");
   page += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
   page += F("<meta name='theme-color' content='#071321'><title>");
   page += title;
   page += F("</title><style>");
   page += F("*{box-sizing:border-box}body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#071321;color:#edf7ff;margin:0;padding:18px}");
-  page += F("main{max-width:720px;margin:auto;background:#0d1d2c;border:1px solid #26465d;border-radius:18px;padding:24px;box-shadow:0 20px 70px #0007}");
+  page += F("main{max-width:760px;margin:auto;background:#0d1d2c;border:1px solid #26465d;border-radius:18px;padding:24px;box-shadow:0 20px 70px #0007}");
   page += F("h1{font-size:1.55rem;margin:0 0 7px}h2{font-size:1.05rem;margin:28px 0 8px}.muted{color:#9db1c3}.note{background:#0b3145;border-left:4px solid #39c7ff;padding:13px;margin:17px 0;border-radius:7px}.ok{background:#123a28;border-left-color:#42d58a}.err{background:#472020;border-left-color:#ff6478}.warn{background:#4a3616;border-left-color:#ffb744}");
   page += F("label{display:block;font-weight:700;margin:15px 0 6px}input,select,textarea{width:100%;padding:11px 12px;border-radius:9px;border:1px solid #3a6178;background:#071321;color:#edf7ff;font:inherit}textarea{min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.82rem;line-height:1.35}");
   page += F("input[readonly]{color:#a7efff;background:#0a1724}.pair{display:grid;grid-template-columns:1fr;gap:8px}.pair code{display:block;overflow-wrap:anywhere;background:#071321;border:1px solid #29495e;border-radius:8px;padding:10px;color:#a7efff}");
   page += F("input[type=checkbox]{width:auto;margin-right:8px}.check{font-weight:500}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}");
   page += F("button,.button{display:inline-block;border:0;border-radius:9px;padding:11px 16px;font-weight:800;cursor:pointer;background:#1689be;color:white;text-decoration:none}.secondary{background:#314b60}.danger{background:#a6203c}code{background:#071321;padding:2px 5px;border-radius:4px}");
-  page += F(".version{float:right;color:#6ddcff;font-size:.8rem;font-weight:800}.advanced{border:1px solid #29495e;border-radius:12px;padding:0 14px 14px;margin-top:12px}.advanced summary{cursor:pointer;padding:13px 0;font-weight:800}");
+  page += F(".version{float:right;color:#6ddcff;font-size:.8rem;font-weight:800}.advanced{border:1px solid #29495e;border-radius:12px;padding:0 14px 14px;margin-top:14px}.advanced summary{cursor:pointer;padding:13px 0;font-weight:800}.tag{display:inline-block;padding:3px 8px;border:1px solid #2f6079;border-radius:999px;color:#a7efff;font-size:.78rem;margin-right:5px}");
   page += F("@media(max-width:560px){body{padding:10px}main{padding:18px}.grid{grid-template-columns:1fr}.version{float:none;display:block;margin-bottom:8px}}");
   page += F("</style></head><body><main>");
   page += content;
@@ -41,16 +40,17 @@ ConfigPortal::ConfigPortal(DeviceSettingsStore& settingsStore)
 bool ConfigPortal::begin(String& error) {
   if (active_) return true;
 
+  apSsid_ = settingsStore_.current().setupApSsid;
   apPassword_ = settingsStore_.current().setupApPassword;
+  if (apSsid_.length() < 1 || apSsid_.length() > 32) {
+    error = "The temporary setup network name is invalid.";
+    return false;
+  }
   if (apPassword_.length() < 8 || apPassword_.length() > 63) {
     error = "The temporary setup network password is invalid.";
     return false;
   }
 
-  const uint64_t chip = ESP.getEfuseMac();
-  char suffix[5];
-  snprintf(suffix, sizeof(suffix), "%04X", static_cast<unsigned>(chip & 0xFFFFU));
-  apSsid_ = String("Local-Vision-") + suffix;
   sessionToken_ = randomToken();
   csrfToken_ = randomToken();
 
@@ -154,9 +154,7 @@ void ConfigPortal::handleRoot() {
     sendHtml(200, renderLogin());
     return;
   }
-  sendRedirect(settingsStore_.current().adminPasswordIsDefault()
-                   ? "/password"
-                   : "/settings");
+  sendRedirect("/settings");
 }
 
 void ConfigPortal::handleLogin() {
@@ -169,31 +167,25 @@ void ConfigPortal::handleLogin() {
   }
   sessionToken_ = randomToken();
   setSessionCookie();
-  sendRedirect(settingsStore_.current().adminPasswordIsDefault()
-                   ? "/password"
-                   : "/settings");
+  sendRedirect("/settings");
 }
 
 void ConfigPortal::handlePasswordPage() {
-  if (!requireAuthenticated(true)) return;
+  if (!requireAuthenticated()) return;
   sendHtml(200, renderPasswordChange());
 }
 
 void ConfigPortal::handlePasswordChange() {
-  if (!requireAuthenticated(true)) return;
+  if (!requireAuthenticated()) return;
   if (!validCsrf()) {
-    sendHtml(403, renderPasswordChange("The setup session token is invalid. Reload the page."));
+    sendHtml(403, renderPasswordChange(
+                      "The setup session token is invalid. Reload the page."));
     return;
   }
   const String password = server_.arg("new_password");
   const String confirmation = server_.arg("confirm_password");
   if (password != confirmation) {
     sendHtml(400, renderPasswordChange("The two passwords do not match."));
-    return;
-  }
-  if (settingsStore_.current().adminPasswordIsDefault() && password == "admin") {
-    sendHtml(400, renderPasswordChange(
-        "Choose a password other than the documented admin default."));
     return;
   }
   String error;
@@ -212,15 +204,20 @@ void ConfigPortal::handleSettingsPage() {
 void ConfigPortal::handleSave() {
   if (!requireAuthenticated()) return;
   if (!validCsrf()) {
-    sendHtml(403, renderSettings("The setup session token is invalid. Reload the page."));
+    sendHtml(403, renderSettings(
+                      "The setup session token is invalid. Reload the page."));
     return;
   }
 
   DeviceSettings candidate = settingsStore_.current();
   candidate.networkConfigured = true;
+  candidate.deviceName = server_.arg("device_name");
+  candidate.deviceName.trim();
+  candidate.setupApSsid = server_.arg("setup_ap_ssid");
+  candidate.setupApSsid.trim();
+
   candidate.wifiSsid = server_.arg("ssid");
   candidate.wifiSsid.trim();
-
   const bool openNetwork = server_.hasArg("open_network");
   const String submittedPassword = server_.arg("wifi_password");
   if (openNetwork) {
@@ -229,70 +226,95 @@ void ConfigPortal::handleSave() {
     candidate.wifiPassword = submittedPassword;
   }
 
-  IPAddress gateway;
-  const String gatewayText = server_.arg("gateway_ip");
-  if (!gateway.fromString(gatewayText)) {
-    sendHtml(400, renderSettings("Gateway IP must be a literal private IPv4 address from your local network."));
+  candidate.backend = server_.arg("backend") == "gateway"
+                          ? AiBackend::LocalVisionGateway
+                          : AiBackend::LocalAi;
+
+  IPAddress serverAddress;
+  const String serverText = server_.arg("server_ip");
+  if (!serverAddress.fromString(serverText)) {
+    sendHtml(400, renderSettings(
+                      "Server IP must be a literal private IPv4 address from your local network."));
     return;
   }
-  candidate.gatewayIp = gateway;
-
-  if (!parsePort(server_.arg("gateway_port"), candidate.gatewayPort) ||
-      !parsePort(server_.arg("time_port"), candidate.timePort)) {
-    sendHtml(400, renderSettings("Both ports must be numbers from 1 to 65535."));
+  candidate.gatewayIp = serverAddress;
+  if (!parsePort(server_.arg("server_port"), candidate.gatewayPort)) {
+    sendHtml(400, renderSettings("Server port must be a number from 1 to 65535."));
     return;
   }
 
-  const String submittedApPassword = server_.arg("setup_ap_password");
-  if (submittedApPassword.length() > 0) {
-    candidate.setupApPassword = submittedApPassword;
-  }
-
-  candidate.useTls = server_.hasArg("use_tls");
-  candidate.tlsServerName = server_.arg("tls_server_name");
-  candidate.tlsServerName.trim();
-  candidate.serverCaPem = server_.arg("server_ca_pem");
-  candidate.serverCaPem.trim();
-  if (!candidate.useTls) {
+  if (candidate.backend == AiBackend::LocalAi) {
+    candidate.useTls = false;
     candidate.tlsServerName = "";
     candidate.serverCaPem = "";
+    candidate.timePort = 8081;
+    if (server_.hasArg("clear_api_key")) {
+      candidate.localAiApiKey = "";
+    } else {
+      const String submittedApiKey = server_.arg("api_key");
+      if (submittedApiKey.length() > 0) candidate.localAiApiKey = submittedApiKey;
+    }
+  } else {
+    candidate.localAiApiKey = "";
+    if (!parsePort(server_.arg("time_port"), candidate.timePort)) {
+      sendHtml(400, renderSettings(
+                        "Gateway time port must be a number from 1 to 65535."));
+      return;
+    }
+    candidate.useTls = server_.hasArg("use_tls");
+    candidate.tlsServerName = server_.arg("tls_server_name");
+    candidate.tlsServerName.trim();
+    candidate.serverCaPem = server_.arg("server_ca_pem");
+    candidate.serverCaPem.trim();
+    if (!candidate.useTls) {
+      candidate.tlsServerName = "";
+      candidate.serverCaPem = "";
+    }
   }
 
   candidate.aiModel = server_.arg("ai_model");
   candidate.aiModel.trim();
+  candidate.sttModel = server_.arg("stt_model");
+  candidate.sttModel.trim();
+  candidate.ttsModel = server_.arg("tts_model");
+  candidate.ttsModel.trim();
+  candidate.ttsVoice = server_.arg("tts_voice");
+  candidate.ttsVoice.trim();
   candidate.assistantLanguage =
       server_.arg("assistant_language") == "pl"
           ? AssistantLanguage::Polish
           : AssistantLanguage::English;
   candidate.continuousConversation = server_.hasArg("continuous_conversation");
   candidate.visionAutoApply = server_.hasArg("vision_auto_apply");
+
   const String standbyText = server_.arg("standby_minutes");
   uint16_t standbyValue = 0;
-  if (!parsePort(standbyText == "0" ? String("1") : standbyText, standbyValue) ||
+  if (!parsePort(standbyText == "0" ? String("1") : standbyText,
+                 standbyValue) ||
       standbyValue > 60U) {
     sendHtml(400, renderSettings("Standby timeout must be 0 to 60 minutes."));
     return;
   }
-  candidate.standbyMinutes = standbyText == "0"
-                                 ? 0
-                                 : static_cast<uint8_t>(standbyValue);
+  candidate.standbyMinutes =
+      standbyText == "0" ? 0 : static_cast<uint8_t>(standbyValue);
+
+  const String submittedApPassword = server_.arg("setup_ap_password");
+  if (submittedApPassword.length() > 0) {
+    candidate.setupApPassword = submittedApPassword;
+  }
 
   String error;
   if (!DeviceSettingsStore::validate(candidate, error)) {
     sendHtml(400, renderSettings(error));
     return;
   }
-  if (!settingsStore_.save(candidate, error) ||
-      !settingsStore_.saveAssistantPreferences(
-          candidate.aiModel, candidate.assistantLanguage,
-          candidate.continuousConversation, candidate.visionAutoApply,
-          candidate.standbyMinutes, error)) {
+  if (!settingsStore_.save(candidate, error)) {
     sendHtml(400, renderSettings(error));
     return;
   }
 
   String body;
-  body += F("<h1>Settings saved</h1><div class='note ok'>The camera will restart and use the new network and gateway settings.</div>");
+  body += F("<h1>Settings saved</h1><div class='note ok'>The camera will restart and use the new Wi-Fi and local AI settings.</div>");
   body += F("<p class='muted'>You can disconnect from the temporary setup Wi-Fi now.</p>");
   sendHtml(200, pageShell("Settings saved", body));
   restartAt_ = millis() + 1800;
@@ -301,7 +323,8 @@ void ConfigPortal::handleSave() {
 void ConfigPortal::handleReset() {
   if (!requireAuthenticated()) return;
   if (!validCsrf()) {
-    sendMessage(403, "Request rejected", "The setup session token is invalid.", "/settings");
+    sendMessage(403, "Request rejected",
+                "The setup session token is invalid.", "/settings");
     return;
   }
 
@@ -312,14 +335,15 @@ void ConfigPortal::handleReset() {
   }
 
   String body;
-  body += F("<h1>Settings reset</h1><div class='note ok'>Network, gateway, pairing and administrator settings were removed. The camera will restart with the documented defaults.</div>");
+  body += F("<h1>Settings reset</h1><div class='note ok'>Network, AI server, pairing and local setup settings were removed. The camera will restart with documented defaults.</div>");
   sendHtml(200, pageShell("Settings reset", body));
   restartAt_ = millis() + 1800;
 }
 
 void ConfigPortal::handleLogout() {
   if (!validCsrf()) {
-    sendMessage(403, "Request rejected", "The setup session token is invalid.");
+    sendMessage(403, "Request rejected",
+                "The setup session token is invalid.");
     return;
   }
   clearSessionCookie();
@@ -328,7 +352,8 @@ void ConfigPortal::handleLogout() {
 }
 
 void ConfigPortal::handleCaptiveRedirect() {
-  server_.sendHeader("Location", String("http://") + apAddress_.toString() + "/", true);
+  server_.sendHeader("Location",
+                     String("http://") + apAddress_.toString() + "/", true);
   server_.send(302, "text/plain", "Open the setup page.");
 }
 
@@ -339,14 +364,9 @@ bool ConfigPortal::isAuthenticated() const {
   return cookie.indexOf(expected) >= 0;
 }
 
-bool ConfigPortal::requireAuthenticated(const bool allowDefaultPassword) {
+bool ConfigPortal::requireAuthenticated() {
   if (!isAuthenticated()) {
     sendRedirect("/");
-    return false;
-  }
-  if (!allowDefaultPassword &&
-      settingsStore_.current().adminPasswordIsDefault()) {
-    sendRedirect("/password");
     return false;
   }
   return true;
@@ -390,71 +410,71 @@ void ConfigPortal::sendMessage(const int statusCode, const String& title,
   String body;
   body += "<h1>" + htmlEscape(title) + "</h1>";
   body += "<div class='note err'>" + htmlEscape(message) + "</div>";
-  body += "<p><a class='button' href='" + htmlEscape(returnPath) + "'>Return</a></p>";
+  body += "<p><a class='button' href='" + htmlEscape(returnPath) +
+          "'>Return</a></p>";
   sendHtml(statusCode, pageShell(title, body));
 }
 
 String ConfigPortal::renderLogin(const String& notice) const {
   String body;
-  body.reserve(2600);
+  body.reserve(3000);
   body += F("<span class='version'>firmware v");
   body += app_config::FIRMWARE_VERSION;
   body += F("</span><h1>Local Vision setup</h1>");
-  body += F("<p class='muted'>This temporary access point closes automatically after five minutes.</p>");
+  body += F("<p class='muted'>Configure Wi-Fi, the local AI server and device preferences. This temporary access point closes after five minutes.</p>");
   if (notice.length() > 0) {
     body += "<div class='note err'>" + htmlEscape(notice) + "</div>";
   }
   if (settingsStore_.current().adminPasswordIsDefault()) {
-    body += F("<div class='note warn'><strong>First login:</strong> use username <code>admin</code> and password <code>admin</code>. You will be asked to replace the password before opening settings.</div>");
+    body += F("<div class='note warn'><strong>Default login:</strong> username <code>admin</code>, password <code>admin</code>. Keeping this password is allowed, although changing it is recommended.</div>");
   }
   body += F("<form method='post' action='/login' autocomplete='off'>");
   body += F("<label for='username'>Username</label><input id='username' name='username' value='admin' maxlength='16' required>");
   body += F("<label for='password'>Administrator password</label><input id='password' name='password' type='password' required autofocus>");
   body += F("<div class='actions'><button type='submit'>Log in</button></div></form>");
-  body += F("<p class='muted'>AP address: <code>192.168.4.1</code></p>");
+  body += F("<p class='muted'>Open <code>http://192.168.4.1</code>. Swipe up on the camera screen at any time to close setup and return Home.</p>");
   return pageShell("Local Vision login", body);
 }
 
 String ConfigPortal::renderPasswordChange(const String& notice) const {
   String body;
-  body.reserve(2800);
+  body.reserve(2900);
   body += F("<span class='version'>firmware v");
   body += app_config::FIRMWARE_VERSION;
-  body += F("</span><h1>Change administrator password</h1>");
-  body += F("<p class='muted'>The default password must be replaced before settings can be opened.</p>");
+  body += F("</span><h1>Administrator password</h1>");
+  body += F("<p class='muted'>Changing the password is optional. The documented <code>admin</code> password may remain in use.</p>");
   if (notice.length() > 0) {
     body += "<div class='note err'>" + htmlEscape(notice) + "</div>";
   }
-  body += F("<div class='note'>There is no minimum length or complexity rule. Use any non-empty password other than the documented default. Line breaks are not accepted.</div>");
+  body += F("<div class='note'>There is no minimum length or complexity rule. Use any non-empty value without line breaks, including <code>admin</code>.</div>");
   body += F("<form method='post' action='/password' autocomplete='off'>");
   body += "<input type='hidden' name='csrf' value='" + htmlEscape(csrfToken_) + "'>";
   body += F("<label for='new_password'>New administrator password</label><input id='new_password' name='new_password' type='password' required autofocus>");
   body += F("<label for='confirm_password'>Repeat password</label><input id='confirm_password' name='confirm_password' type='password' required>");
-  body += F("<div class='actions'><button type='submit'>Save password</button></div></form>");
-  return pageShell("Change password", body);
+  body += F("<div class='actions'><button type='submit'>Save password</button><a class='button secondary' href='/settings'>Cancel</a></div></form>");
+  return pageShell("Administrator password", body);
 }
 
 String ConfigPortal::renderSettings(const String& notice) const {
   const DeviceSettings& settings = settingsStore_.current();
   String body;
-  body.reserve(10500 + settings.serverCaPem.length());
+  body.reserve(15000 + settings.serverCaPem.length());
   body += F("<span class='version'>firmware v");
   body += app_config::FIRMWARE_VERSION;
-  body += F("</span><h1>Local Vision setup</h1>");
-  body += F("<p class='muted'>Configure the camera and connect it to an existing local gateway. This firmware does not install or manage AI or voice servers.</p>");
+  body += F("</span><h1>Local Vision camera</h1>");
+  body += F("<p class='muted'>This camera has a local AI assistant. It can answer ordinary questions, listen to your voice and use a confirmed camera frame when you ask what it can see.</p>");
+  body += F("<p><span class='tag'>camera</span><span class='tag'>vision AI</span><span class='tag'>voice</span><span class='tag'>local network</span></p>");
   if (notice.length() > 0) {
     body += "<div class='note err'>" + htmlEscape(notice) + "</div>";
   }
 
-  body += F("<h2>Pairing identity</h2><div class='note'>Copy these values into your existing gateway. They are generated on this camera and retained during normal firmware updates.</div>");
-  body += F("<div class='pair'><label>Device ID</label><code>");
-  body += htmlEscape(settings.deviceId);
-  body += F("</code><label>Pairing secret</label><input readonly spellcheck='false' onclick='this.select()' value='");
-  body += htmlEscape(settings.sharedSecretHex);
-  body += F("'></div>");
-
   body += F("<form method='post' action='/save' autocomplete='off'>");
   body += "<input type='hidden' name='csrf' value='" + htmlEscape(csrfToken_) + "'>";
+
+  body += F("<h2>Device</h2><label for='device_name'>Device name</label>");
+  body += "<input id='device_name' name='device_name' maxlength='32' required value='" +
+          htmlEscape(settings.deviceName) + "'>";
+
   body += F("<h2>Camera Wi-Fi</h2><label for='ssid'>Wi-Fi SSID</label>");
   body += "<input id='ssid' name='ssid' maxlength='32' required value='" +
           htmlEscape(settings.wifiSsid) + "'>";
@@ -462,38 +482,24 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<input id='wifi_password' name='wifi_password' type='password' maxlength='63' placeholder='Leave blank to keep the saved password'>");
   body += F("<label class='check'><input type='checkbox' name='open_network' value='1'>This Wi-Fi network has no password</label>");
 
-  body += F("<h2>Existing local gateway</h2><div class='note'>Enter the LAN address of the service that implements the Local Vision API. Do not enter <code>127.0.0.1</code>. AI and optional voice services are separate from this device repository.</div>");
-  body += F("<label for='gateway_ip'>Gateway IPv4</label>");
-  body += "<input id='gateway_ip' name='gateway_ip' inputmode='decimal' required value='" +
+  body += F("<h2>Local AI connection</h2><div class='note'><strong>Simplest option:</strong> select LocalAI direct and enter the LAN address of one official LocalAI container. The camera then uses its OpenAI-compatible vision, transcription and speech endpoints without a separate camera server.</div>");
+  body += F("<label for='backend'>Backend type</label><select id='backend' name='backend'>");
+  body += String("<option value='localai'") +
+          (settings.backend == AiBackend::LocalAi ? " selected" : "") +
+          ">LocalAI direct (recommended)</option>";
+  body += String("<option value='gateway'") +
+          (settings.backend == AiBackend::LocalVisionGateway ? " selected" : "") +
+          ">Existing Local Vision compatibility gateway</option></select>";
+  body += F("<label for='server_ip'>Server IPv4 on the same LAN</label>");
+  body += "<input id='server_ip' name='server_ip' inputmode='decimal' required value='" +
           htmlEscape(settings.gatewayIp.toString()) + "'>";
-  body += F("<div class='grid'><div><label for='gateway_port'>Gateway port</label>");
-  body += "<input id='gateway_port' name='gateway_port' inputmode='numeric' required value='" +
-          String(settings.gatewayPort) + "'></div>";
-  body += F("<div><label for='time_port'>Signed time port</label>");
-  body += "<input id='time_port' name='time_port' inputmode='numeric' required value='" +
-          String(settings.timePort) + "'></div></div>";
-  body += F("<p class='muted'>The gateway must use the device ID and secret above to authenticate requests. The time port is used only when private TLS is enabled.</p>");
+  body += F("<label for='server_port'>Server port</label>");
+  body += "<input id='server_port' name='server_port' inputmode='numeric' required value='" +
+          String(settings.gatewayPort) + "'>";
+  body += F("<p class='muted'>Use the computer or server LAN address, not <code>127.0.0.1</code>. The official LocalAI container normally listens on port <code>8080</code>.</p>");
 
-  body += String("<label class='check'><input id='use_tls' type='checkbox' name='use_tls' value='1'") +
-          (settings.useTls ? " checked" : "") +
-          ">Use local TLS with a private CA</label>";
-  body += F("<details class='advanced'><summary>TLS certificate settings</summary>");
-  body += F("<label for='tls_server_name'>TLS server name</label>");
-  body += "<input id='tls_server_name' name='tls_server_name' maxlength='253' value='" +
-          htmlEscape(settings.tlsServerName) + "'>";
-  body += F("<label for='server_ca_pem'>Local CA certificate in PEM format</label>");
-  body += "<textarea id='server_ca_pem' name='server_ca_pem' spellcheck='false'>" +
-          htmlEscape(settings.serverCaPem) + "</textarea></details>";
-
-  body += F("<h2>Assistant</h2><label for='assistant_language'>Conversation language</label>");
-  body += F("<select id='assistant_language' name='assistant_language'>");
-  body += String("<option value='en'") +
-          (settings.assistantLanguage == AssistantLanguage::English ? " selected" : "") +
-          ">English</option>";
-  body += String("<option value='pl'") +
-          (settings.assistantLanguage == AssistantLanguage::Polish ? " selected" : "") +
-          ">Polish</option></select>";
-  body += F("<label for='ai_model'>Model name sent to the gateway</label>");
+  body += F("<h2>LocalAI models</h2><p class='muted'>These names must exactly match installed models shown by LocalAI. They are ignored by a compatibility gateway only when that gateway chooses its own services.</p>");
+  body += F("<label for='ai_model'>Vision/chat model</label>");
   body += "<input id='ai_model' name='ai_model' maxlength='96' list='model_presets' required value='" +
           htmlEscape(settings.aiModel) + "'>";
   body += F("<datalist id='model_presets'>");
@@ -501,7 +507,27 @@ String ConfigPortal::renderSettings(const String& notice) const {
     const String model = DeviceSettingsStore::allowedModelAt(index);
     body += "<option value='" + htmlEscape(model) + "'>";
   }
-  body += F("</datalist><p class='muted'>Choose a preset or enter the model identifier accepted by your existing gateway.</p>");
+  body += F("</datalist>");
+  body += F("<div class='grid'><div><label for='stt_model'>Speech-to-text model</label>");
+  body += "<input id='stt_model' name='stt_model' maxlength='96' required value='" +
+          htmlEscape(settings.sttModel) + "'></div>";
+  body += F("<div><label for='tts_model'>Text-to-speech model</label>");
+  body += "<input id='tts_model' name='tts_model' maxlength='96' required value='" +
+          htmlEscape(settings.ttsModel) + "'></div></div>";
+  body += F("<label for='tts_voice'>TTS voice</label>");
+  body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
+          htmlEscape(settings.ttsVoice) + "'>";
+  body += F("<label for='api_key'>New LocalAI API key</label><input id='api_key' name='api_key' type='password' maxlength='256' placeholder='Optional; leave blank to keep the saved key'>");
+  body += String("<label class='check'><input type='checkbox' name='clear_api_key' value='1'>Remove the saved LocalAI API key</label>");
+
+  body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
+  body += F("<select id='assistant_language' name='assistant_language'>");
+  body += String("<option value='en'") +
+          (settings.assistantLanguage == AssistantLanguage::English ? " selected" : "") +
+          ">English</option>";
+  body += String("<option value='pl'") +
+          (settings.assistantLanguage == AssistantLanguage::Polish ? " selected" : "") +
+          ">Polish</option></select>";
   body += String("<label class='check'><input type='checkbox' name='continuous_conversation' value='1'") +
           (settings.continuousConversation ? " checked" : "") +
           ">Continue listening after each answer</label>";
@@ -513,13 +539,40 @@ String ConfigPortal::renderSettings(const String& notice) const {
   for (const uint8_t minutes : standbyOptions) {
     body += "<option value='" + String(minutes) + "'";
     if (minutes == settings.standbyMinutes) body += " selected";
-    body += ">" + (minutes == 0 ? String("Off") : String(minutes) + " minutes") + "</option>";
+    body += ">" +
+            (minutes == 0 ? String("Off")
+                          : String(minutes) + " minutes") +
+            "</option>";
   }
   body += F("</select>");
 
-  body += F("<h2>Setup access point</h2><p class='muted'>The AP is normally off. It opens only when selected on the device or during first setup, then closes after five minutes.</p>");
+  body += F("<h2>Temporary setup access point</h2><p class='muted'>The AP is normally off. Open it from Home or by holding BOOT for five seconds. It closes after five minutes, or immediately after an upward swipe on the device.</p>");
+  body += F("<label for='setup_ap_ssid'>AP name</label>");
+  body += "<input id='setup_ap_ssid' name='setup_ap_ssid' maxlength='32' required value='" +
+          htmlEscape(settings.setupApSsid) + "'>";
   body += F("<label for='setup_ap_password'>New AP password</label><input id='setup_ap_password' name='setup_ap_password' type='password' minlength='8' maxlength='63' placeholder='Leave blank to keep the current password'>");
-  body += F("<div class='actions'><button type='submit'>Save and restart</button><a class='button secondary' href='/password'>Change admin password</a></div></form>");
+
+  body += F("<details class='advanced'><summary>Advanced: existing signed compatibility gateway</summary>");
+  body += F("<p class='muted'>Use this only when you already run a service implementing the older Local Vision API. New installations should use LocalAI direct.</p>");
+  body += F("<div class='pair'><label>Device ID</label><code>");
+  body += htmlEscape(settings.deviceId);
+  body += F("</code><label>Pairing secret</label><input readonly spellcheck='false' onclick='this.select()' value='");
+  body += htmlEscape(settings.sharedSecretHex);
+  body += F("'></div>");
+  body += F("<label for='time_port'>Signed time bootstrap port</label>");
+  body += "<input id='time_port' name='time_port' inputmode='numeric' required value='" +
+          String(settings.timePort) + "'>";
+  body += String("<label class='check'><input id='use_tls' type='checkbox' name='use_tls' value='1'") +
+          (settings.useTls ? " checked" : "") +
+          ">Use local TLS with a private CA</label>";
+  body += F("<label for='tls_server_name'>TLS server name</label>");
+  body += "<input id='tls_server_name' name='tls_server_name' maxlength='253' value='" +
+          htmlEscape(settings.tlsServerName) + "'>";
+  body += F("<label for='server_ca_pem'>Local CA certificate in PEM format</label>");
+  body += "<textarea id='server_ca_pem' name='server_ca_pem' spellcheck='false'>" +
+          htmlEscape(settings.serverCaPem) + "</textarea></details>";
+
+  body += F("<div class='actions'><button type='submit'>Save and restart</button><a class='button secondary' href='/password'>Admin password</a></div></form>");
 
   body += F("<h2>Session</h2><form method='post' action='/logout'>");
   body += "<input type='hidden' name='csrf' value='" + htmlEscape(csrfToken_) + "'>";
@@ -528,7 +581,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<h2>Factory reset</h2><form method='post' action='/reset'>");
   body += "<input type='hidden' name='csrf' value='" + htmlEscape(csrfToken_) + "'>";
   body += F("<button class='danger' type='submit'>Erase device configuration</button></form>");
-  body += F("<p class='muted'>The AP closes automatically after five minutes. Saving or resetting restarts the camera.</p>");
+  body += F("<p class='muted'>Normal firmware updates do not erase these settings. Saving or resetting restarts the camera.</p>");
   return pageShell("Local Vision setup", body);
 }
 
@@ -572,11 +625,14 @@ String ConfigPortal::randomToken() {
 }
 
 bool ConfigPortal::secureEquals(const String& left, const String& right) {
-  const size_t maximum = left.length() > right.length() ? left.length() : right.length();
+  const size_t maximum =
+      left.length() > right.length() ? left.length() : right.length();
   uint8_t difference = static_cast<uint8_t>(left.length() ^ right.length());
   for (size_t i = 0; i < maximum; ++i) {
-    const uint8_t a = i < left.length() ? static_cast<uint8_t>(left[i]) : 0U;
-    const uint8_t b = i < right.length() ? static_cast<uint8_t>(right[i]) : 0U;
+    const uint8_t a =
+        i < left.length() ? static_cast<uint8_t>(left[i]) : 0U;
+    const uint8_t b =
+        i < right.length() ? static_cast<uint8_t>(right[i]) : 0U;
     difference |= static_cast<uint8_t>(a ^ b);
   }
   return difference == 0;

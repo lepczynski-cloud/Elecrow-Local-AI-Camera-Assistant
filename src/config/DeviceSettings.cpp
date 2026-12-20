@@ -7,15 +7,20 @@
 
 namespace {
 constexpr char kNamespace[] = "local-ai";
-constexpr uint32_t kSchemaVersion = 3;
+constexpr uint32_t kSchemaVersion = 4;
 constexpr size_t kMaximumCaBytes = 4096;
+constexpr size_t kMaximumApiKeyBytes = 256;
 constexpr char kDefaultSetupApPassword[] = "localvision";
 constexpr char kDefaultAdminPassword[] = "admin";
-constexpr char kDefaultAiModel[] = "qwen3-vl:8b";
+constexpr char kDefaultAiModel[] = "moondream2-20250414";
+constexpr char kDefaultSttModel[] = "whisper-1";
+constexpr char kDefaultTtsModel[] = "pocket-tts";
+constexpr char kDefaultTtsVoice[] = "alba";
 constexpr const char* kAllowedAiModels[] = {
-    "qwen3-vl:8b",
-    "qwen2.5vl:7b",
-    "gemma3:4b",
+    "moondream2-20250414",
+    "gemma-4-e2b-it-qat-q4_0",
+    "smolvlm-instruct",
+    "smolvlm2-2.2b-instruct",
 };
 
 bool isSafeText(const String& value) {
@@ -24,6 +29,11 @@ bool isSafeText(const String& value) {
     if (c == '\0' || c == '\r' || c == '\n') return false;
   }
   return true;
+}
+
+bool isSafeName(const String& value, const size_t maximumBytes) {
+  return value.length() >= 1 && value.length() <= maximumBytes &&
+         isSafeText(value);
 }
 
 bool isSafeDeviceId(const String& value) {
@@ -79,12 +89,29 @@ String randomHex(const size_t byteCount) {
   return output;
 }
 
+String chipSuffix(const size_t digits) {
+  const uint64_t chip = ESP.getEfuseMac();
+  char value[13];
+  snprintf(value, sizeof(value), "%012llX",
+           static_cast<unsigned long long>(chip & 0xFFFFFFFFFFFFULL));
+  const String full(value);
+  return full.substring(full.length() - digits);
+}
+
 String generatedDeviceId() {
   const uint64_t chip = ESP.getEfuseMac();
   char suffix[13];
   snprintf(suffix, sizeof(suffix), "%012llx",
            static_cast<unsigned long long>(chip & 0xFFFFFFFFFFFFULL));
   return String("elecrow-camera-") + suffix;
+}
+
+String generatedDeviceName() {
+  return String("Local Vision ") + chipSuffix(4);
+}
+
+String generatedApSsid() {
+  return String("Local-Vision-") + chipSuffix(4);
 }
 
 size_t utf8Bytes(const String& value) { return value.length(); }
@@ -101,13 +128,21 @@ bool DeviceSettingsStore::begin(String& error) {
 void DeviceSettingsStore::loadDefaults() {
   settings_ = DeviceSettings{};
   settings_.networkConfigured = false;
+  settings_.backend = AiBackend::LocalAi;
   settings_.gatewayIp.fromString("10.0.0.2");
-  settings_.gatewayPort = 8443;
-  settings_.timePort = 8080;
+  settings_.gatewayPort = 8080;
+  settings_.timePort = 8081;
   settings_.useTls = false;
+  settings_.deviceId = generatedDeviceId();
+  settings_.sharedSecretHex = randomHex(32);
+  settings_.deviceName = generatedDeviceName();
+  settings_.setupApSsid = generatedApSsid();
   settings_.setupApPassword = kDefaultSetupApPassword;
   settings_.adminPassword = kDefaultAdminPassword;
   settings_.aiModel = kDefaultAiModel;
+  settings_.sttModel = kDefaultSttModel;
+  settings_.ttsModel = kDefaultTtsModel;
+  settings_.ttsVoice = kDefaultTtsVoice;
 }
 
 bool DeviceSettingsStore::loadFromNvs(String& error) {
@@ -120,6 +155,8 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   const uint32_t schema = preferences.getUInt("schema", 0);
   const String savedDeviceId = preferences.getString("device_id", "");
   const String savedSecret = preferences.getString("shared_key", "");
+  const String savedDeviceName = preferences.getString("device_name", "");
+  const String savedApSsid = preferences.getString("ap_ssid", "");
   const String savedApPassword = preferences.getString("ap_pw", "");
   const String savedAdminPassword = preferences.getString("admin_pw", "");
 
@@ -129,10 +166,13 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   settings_.sharedSecretHex = isLowerHex(savedSecret, 64)
                                   ? savedSecret
                                   : randomHex(32);
+  settings_.deviceName = isSafeName(savedDeviceName, 32)
+                             ? savedDeviceName
+                             : generatedDeviceName();
+  settings_.setupApSsid = isSafeName(savedApSsid, 32)
+                              ? savedApSsid
+                              : generatedApSsid();
 
-  // Versions before schema 3 generated a random AP password that was difficult
-  // to recover after an update. Migrate those devices to the documented
-  // default. Any password saved by schema 3 or newer is retained.
   if (schema >= 3 && savedApPassword.length() >= 8 &&
       savedApPassword.length() <= 63 && isSafeText(savedApPassword)) {
     settings_.setupApPassword = savedApPassword;
@@ -151,6 +191,14 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     identitySaved = preferences.putString("shared_key", settings_.sharedSecretHex) > 0 &&
                     identitySaved;
   }
+  if (savedDeviceName != settings_.deviceName) {
+    identitySaved = preferences.putString("device_name", settings_.deviceName) > 0 &&
+                    identitySaved;
+  }
+  if (savedApSsid != settings_.setupApSsid) {
+    identitySaved = preferences.putString("ap_ssid", settings_.setupApSsid) > 0 &&
+                    identitySaved;
+  }
   if (savedApPassword != settings_.setupApPassword) {
     identitySaved = preferences.putString("ap_pw", settings_.setupApPassword) > 0 &&
                     identitySaved;
@@ -166,33 +214,50 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   }
 
   const bool ready = preferences.getBool("ready", false);
-  if ((schema == 1 || schema == 2 || schema == kSchemaVersion) && ready) {
+  if ((schema >= 1 && schema <= kSchemaVersion) && ready) {
     DeviceSettings candidate = settings_;
     candidate.networkConfigured = true;
     candidate.wifiSsid = preferences.getString("ssid", "");
     candidate.wifiPassword = preferences.getString("wifi_pw", "");
-    const String gateway = preferences.getString("gw_ip", "");
-    candidate.gatewayPort = preferences.getUShort("gw_port", 0);
-    candidate.timePort = preferences.getUShort("time_port", 0);
-    candidate.useTls = preferences.getBool("use_tls", settings_.useTls);
-    candidate.tlsServerName = preferences.getString("tls_name", settings_.tlsServerName);
-    candidate.serverCaPem = preferences.getString("ca_pem", settings_.serverCaPem);
+    const String serverAddress = preferences.getString("gw_ip", "");
+    candidate.gatewayPort = preferences.getUShort("gw_port", candidate.gatewayPort);
+    candidate.timePort = preferences.getUShort("time_port", candidate.timePort);
+    candidate.useTls = preferences.getBool("use_tls", candidate.useTls);
+    candidate.tlsServerName = preferences.getString("tls_name", candidate.tlsServerName);
+    candidate.serverCaPem = preferences.getString("ca_pem", candidate.serverCaPem);
+
+    // Versions up to 0.7.x only supported the signed compatibility gateway.
+    // Preserve that behavior when an existing installation is upgraded.
+    if (schema < 4) {
+      candidate.backend = AiBackend::LocalVisionGateway;
+    } else {
+      const uint8_t backendValue = preferences.getUChar("backend", 0);
+      candidate.backend = backendValue == static_cast<uint8_t>(AiBackend::LocalVisionGateway)
+                              ? AiBackend::LocalVisionGateway
+                              : AiBackend::LocalAi;
+      candidate.localAiApiKey = preferences.getString("api_key", "");
+      candidate.sttModel = preferences.getString("stt_model", candidate.sttModel);
+      candidate.ttsModel = preferences.getString("tts_model", candidate.ttsModel);
+      candidate.ttsVoice = preferences.getString("tts_voice", candidate.ttsVoice);
+    }
 
     IPAddress gatewayIp;
     String validationError;
-    if (gatewayIp.fromString(gateway)) {
+    if (gatewayIp.fromString(serverAddress)) {
       candidate.gatewayIp = gatewayIp;
       if (validate(candidate, validationError)) {
         settings_ = candidate;
-        Serial.println("[settings] loaded network and gateway settings from NVS");
+        Serial.printf("[settings] loaded %s configuration from NVS\n",
+                      aiBackendName(settings_.backend));
       } else {
-        Serial.println("[settings] ignored invalid NVS network settings: " + validationError);
+        Serial.println("[settings] ignored invalid NVS network settings: " +
+                       validationError);
       }
     } else {
-      Serial.println("[settings] ignored NVS settings with an invalid gateway address");
+      Serial.println("[settings] ignored NVS settings with an invalid server address");
     }
   } else {
-    Serial.println("[settings] first-time setup is required");
+    Serial.println("[settings] network and local AI are not configured");
   }
 
   settings_.brightness = preferences.getUChar("brightness", settings_.brightness);
@@ -210,6 +275,14 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
 
   const String savedModel = preferences.getString("ai_model", settings_.aiModel);
   settings_.aiModel = isAllowedModel(savedModel) ? savedModel : String(kDefaultAiModel);
+  if (schema >= 4) {
+    const String savedStt = preferences.getString("stt_model", settings_.sttModel);
+    const String savedTts = preferences.getString("tts_model", settings_.ttsModel);
+    const String savedVoice = preferences.getString("tts_voice", settings_.ttsVoice);
+    settings_.sttModel = isAllowedModel(savedStt) ? savedStt : String(kDefaultSttModel);
+    settings_.ttsModel = isAllowedModel(savedTts) ? savedTts : String(kDefaultTtsModel);
+    settings_.ttsVoice = isSafeName(savedVoice, 160) ? savedVoice : String(kDefaultTtsVoice);
+  }
   settings_.assistantLanguage =
       preferences.getUChar("lang", static_cast<uint8_t>(settings_.assistantLanguage)) == 1
           ? AssistantLanguage::Polish
@@ -223,6 +296,12 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   if (settings_.standbyMinutes > 60) settings_.standbyMinutes = 2;
 
   if (schema != kSchemaVersion) {
+    preferences.putUChar("backend", static_cast<uint8_t>(settings_.backend));
+    preferences.putString("device_name", settings_.deviceName);
+    preferences.putString("ap_ssid", settings_.setupApSsid);
+    preferences.putString("stt_model", settings_.sttModel);
+    preferences.putString("tts_model", settings_.ttsModel);
+    preferences.putString("tts_voice", settings_.ttsVoice);
     preferences.putUInt("schema", kSchemaVersion);
   }
   preferences.end();
@@ -246,10 +325,18 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   } else {
     ok = preferences.putString("wifi_pw", candidate.wifiPassword) > 0 && ok;
   }
+  ok = preferences.putUChar("backend", static_cast<uint8_t>(candidate.backend)) ==
+           sizeof(uint8_t) &&
+       ok;
   ok = preferences.putString("gw_ip", candidate.gatewayIp.toString()) > 0 && ok;
   ok = preferences.putUShort("gw_port", candidate.gatewayPort) == sizeof(uint16_t) && ok;
   ok = preferences.putUShort("time_port", candidate.timePort) == sizeof(uint16_t) && ok;
   ok = preferences.putBool("use_tls", candidate.useTls) == 1 && ok;
+  if (candidate.localAiApiKey.length() == 0) {
+    preferences.remove("api_key");
+  } else {
+    ok = preferences.putString("api_key", candidate.localAiApiKey) > 0 && ok;
+  }
   if (candidate.tlsServerName.length() == 0) {
     preferences.remove("tls_name");
   } else {
@@ -262,8 +349,22 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   }
   ok = preferences.putString("device_id", candidate.deviceId) > 0 && ok;
   ok = preferences.putString("shared_key", candidate.sharedSecretHex) > 0 && ok;
+  ok = preferences.putString("device_name", candidate.deviceName) > 0 && ok;
+  ok = preferences.putString("ap_ssid", candidate.setupApSsid) > 0 && ok;
   ok = preferences.putString("ap_pw", candidate.setupApPassword) > 0 && ok;
   ok = preferences.putString("admin_pw", candidate.adminPassword) > 0 && ok;
+  ok = preferences.putString("ai_model", candidate.aiModel) > 0 && ok;
+  ok = preferences.putString("stt_model", candidate.sttModel) > 0 && ok;
+  ok = preferences.putString("tts_model", candidate.ttsModel) > 0 && ok;
+  ok = preferences.putString("tts_voice", candidate.ttsVoice) > 0 && ok;
+  ok = preferences.putUChar("lang", static_cast<uint8_t>(candidate.assistantLanguage)) ==
+           sizeof(uint8_t) &&
+       ok;
+  ok = preferences.putBool("cont_voice", candidate.continuousConversation) == 1 && ok;
+  ok = preferences.putBool("auto_frame", candidate.visionAutoApply) == 1 && ok;
+  ok = preferences.putUChar("standby_min", candidate.standbyMinutes) ==
+           sizeof(uint8_t) &&
+       ok;
   ok = preferences.putUInt("schema", kSchemaVersion) == sizeof(uint32_t) && ok;
   ok = preferences.putBool("ready", true) == 1 && ok;
   preferences.end();
@@ -275,7 +376,8 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
 
   settings_ = candidate;
   settings_.networkConfigured = true;
-  Serial.println("[settings] network, gateway and setup settings saved to NVS");
+  Serial.printf("[settings] saved %s configuration to NVS\n",
+                aiBackendName(settings_.backend));
   return true;
 }
 
@@ -403,8 +505,19 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     error = "Local control values are outside the accepted range.";
     return false;
   }
-  if (!isAllowedModel(candidate.aiModel)) {
-    error = "The model name contains unsupported characters.";
+  if (!isAllowedModel(candidate.aiModel) ||
+      !isAllowedModel(candidate.sttModel) ||
+      !isAllowedModel(candidate.ttsModel)) {
+    error = "One of the configured model names contains unsupported characters.";
+    return false;
+  }
+  if (!isSafeName(candidate.ttsVoice, 160)) {
+    error = "The TTS voice must contain 1 to 160 characters and no line breaks.";
+    return false;
+  }
+  if (candidate.localAiApiKey.length() > kMaximumApiKeyBytes ||
+      !isSafeText(candidate.localAiApiKey)) {
+    error = "The LocalAI API key is too long or contains a line break.";
     return false;
   }
   if (candidate.standbyMinutes > 60) {
@@ -419,6 +532,14 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     error = "The camera pairing secret must contain 64 lowercase hex characters.";
     return false;
   }
+  if (!isSafeName(candidate.deviceName, 32)) {
+    error = "Device name must contain 1 to 32 bytes and no line breaks.";
+    return false;
+  }
+  if (!isSafeName(candidate.setupApSsid, 32)) {
+    error = "Setup AP name must contain 1 to 32 bytes and no line breaks.";
+    return false;
+  }
   if (candidate.setupApPassword.length() < 8 ||
       candidate.setupApPassword.length() > 63 ||
       !isSafeText(candidate.setupApPassword)) {
@@ -426,6 +547,11 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     return false;
   }
   if (!validateAdminPassword(candidate.adminPassword, error)) return false;
+
+  if (candidate.backend == AiBackend::LocalAi && candidate.useTls) {
+    error = "Direct LocalAI mode uses HTTP inside the private LAN. Use an API key, or select the compatibility gateway for private TLS.";
+    return false;
+  }
   if (candidate.useTls) {
     if (!isSafeTlsHost(candidate.tlsServerName)) {
       error = "TLS server name must contain only letters, digits, dots and dashes.";
@@ -460,16 +586,22 @@ bool DeviceSettingsStore::validate(const DeviceSettings& candidate,
     return false;
   }
   if (!isPrivateIpv4(candidate.gatewayIp)) {
-    error = "Gateway address must be a private IPv4 address.";
+    error = "Server address must be a private IPv4 address from the local network.";
     return false;
   }
-  if (candidate.gatewayPort == 0 || candidate.timePort == 0) {
-    error = "Gateway ports must be between 1 and 65535.";
+  if (candidate.gatewayPort == 0) {
+    error = "Server port must be between 1 and 65535.";
     return false;
   }
-  if (candidate.useTls && candidate.gatewayPort == candidate.timePort) {
-    error = "HTTPS and time bootstrap ports must be different.";
-    return false;
+  if (candidate.backend == AiBackend::LocalVisionGateway) {
+    if (candidate.timePort == 0) {
+      error = "Gateway time port must be between 1 and 65535.";
+      return false;
+    }
+    if (candidate.useTls && candidate.gatewayPort == candidate.timePort) {
+      error = "HTTPS and time bootstrap ports must be different.";
+      return false;
+    }
   }
   return true;
 }

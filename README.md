@@ -1,13 +1,13 @@
 # Elecrow Local AI Camera Assistant
 
-**Local Vision** is firmware for the Elecrow ESP32-S3 AI Camera Module. It provides a live camera preview, touch controls, optional voice interaction and a configurable connection to an existing local AI gateway.
+**Local Vision** turns the Elecrow ESP32-S3 AI Camera Module into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.7.3**
+Current release: **v0.8.0**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
 <p align="center">
-  <img src="docs/images/device-camera-preview.webp" alt="Elecrow Local Vision showing a live camera preview" width="820">
+  <img src="docs/images/device-camera-preview.webp" alt="Elecrow Local Vision AI camera showing a live preview" width="820">
 </p>
 
 <table>
@@ -21,36 +21,41 @@ Current release: **v0.7.3**
   </tr>
 </table>
 
-## Repository scope
+## What runs where
 
-This repository is dedicated to the camera device:
+The assistant interface is built into the camera firmware. The AI models run separately on a computer, NAS or home server in the same local network.
 
-- ESP32-S3 firmware
-- touch interface and gestures
-- temporary setup access point and web portal
-- browser firmware update page
-- build files required to generate current firmware images
-- documentation for connecting an existing local gateway
+```text
+Camera + microphone + touchscreen
+              |
+              | private LAN
+              v
+LocalAI or another compatible local service
+              |
+              +-- vision and chat
+              +-- speech-to-text
+              +-- text-to-speech
+```
 
-The repository is limited to the device firmware, its browser update page and the interface documentation needed to connect an existing local service.
+This repository contains only the device firmware, its temporary setup portal, the browser update page and device documentation. It does not contain a separate AI or voice server that must be maintained together with the camera.
 
 ## Main features
 
-- 240 x 284 live camera preview
-- explicit confirmation before a captured frame is sent
-- camera, microphone, brightness, speaker, white LED and RGB controls
+- live 240 x 284 camera preview
+- visual questions about a frame confirmed by the user
+- general voice questions without an image
+- spoken answers when STT and TTS models are available
+- touch controls for screen brightness, volume, white camera light and RGB light
 - English and Polish assistant modes
-- connection to an existing LAN gateway
-- per-device ID and 256-bit pairing secret generated on the camera
-- HMAC-SHA256 authenticated requests and responses
-- optional local TLS with a private CA
-- temporary setup AP that is normally disabled
-- browser update that can preserve Wi-Fi, pairing and preferences
-- swipe navigation and active bottom navigation indicator
+- direct connection to an official LocalAI container
+- optional connection to another OpenAI-compatible local service
+- optional compatibility with the earlier signed Local Vision gateway
+- temporary configuration AP that is off during normal operation
+- browser firmware update that preserves saved configuration
 
 ## Supported hardware
 
-The ready firmware image targets the **Elecrow ESP32-S3 AI Camera Module** used by this project:
+The ready firmware targets the **Elecrow ESP32-S3 AI Camera Module** used by this project:
 
 - ESP32-S3 with PSRAM
 - 16 MB flash
@@ -61,9 +66,9 @@ The ready firmware image targets the **Elecrow ESP32-S3 AI Camera Module** used 
 - white sensor LED and RGB LED
 - microSD slot
 
-The supplied browser images are not intended for unrelated ESP32-S3 boards or different display and camera pinouts.
+The supplied firmware images are not intended for unrelated ESP32-S3 boards or different display and camera pinouts.
 
-## Updating the device
+## Updating the camera
 
 The recommended path is the browser installer at [local-vision.lepczynski.it](https://local-vision.lepczynski.it/).
 
@@ -73,226 +78,183 @@ Requirements:
 - USB data cable
 - Elecrow device in download mode
 
-### Normal update that keeps configuration
+### Update and keep settings
 
-1. Connect the device over USB.
+1. Connect the camera over USB.
 2. Hold **BOOT**, press **RESET** once, then release **BOOT**.
 3. Select **Update device** on the project page.
-4. Keep **Erase device** disabled in the installer.
+4. Keep **Erase device** disabled.
 5. Restart the camera after flashing.
 
-The update manifest writes the bootloader, partition table, boot application marker and application as separate flash parts. It does not write the NVS partition at `0x9000` unless the user explicitly selects a full erase. Wi-Fi, administrator password, pairing identity and local preferences therefore remain available after a normal update.
+The normal update writes the boot components and application without writing the NVS configuration partition at `0x9000`. Wi-Fi, device name, AP name, administrator password, LocalAI address, API key and local preferences remain available.
 
-### Clean installation or intentional reset
+### Clean installation
 
-Use **Clean installation** for a new board, a changed partition layout, damaged flash contents or a deliberate reset. The merged factory image clears the existing configuration. The setup process must then be completed again.
+Use **Clean installation** for a new board, damaged flash contents, a changed partition layout or a deliberate reset. A full erase removes the saved configuration, so Wi-Fi and the local AI connection must be configured again.
 
-## Temporary setup access point
+## First boot and temporary setup AP
 
-The setup AP is disabled during normal operation.
+The camera opens Home after the first boot. It does **not** start an access point automatically.
 
-It starts in only two situations:
+Open the temporary setup AP in either way:
 
-- automatically when the device has never been configured
-- manually after selecting **Setup AP** on the Home screen or holding **BOOT** for five seconds
+- tap **Setup AP** on Home
+- hold **BOOT** for five seconds
 
-The AP closes automatically after five minutes. It also closes when settings are saved and the camera restarts.
+The AP closes automatically after five minutes. Swipe upward on the display to close it immediately and return Home.
 
 ### Default setup values
 
 | Item | Default value |
-|---|---|
+| --- | --- |
 | Setup network | `Local-Vision-XXXX` |
 | Setup network password | `localvision` |
 | Setup page | `http://192.168.4.1` |
 | Administrator username | `admin` |
 | Administrator password | `admin` |
 
-The first successful login with `admin / admin` opens the password-change page. The new administrator password is required before device settings can be opened. There is no minimum-length or complexity policy. Use any non-empty password other than the documented default. Line breaks are rejected.
+The administrator password may remain `admin`. Changing it is optional. When changed, any non-empty value without line breaks is accepted. There is no minimum length or complexity rule.
 
-The Wi-Fi AP password must remain 8 to 63 characters because it protects a WPA2 access point.
+The AP password must remain 8 to 63 characters because it protects a WPA2 access point.
 
-### Configuration sequence
+The **device name**, **AP name** and **AP password** can all be changed in the setup portal.
 
-1. Open **Setup AP** on the Home screen.
-2. Join `Local-Vision-XXXX` using `localvision`, unless the AP password was changed previously.
-3. Open `http://192.168.4.1`.
-4. Log in using `admin / admin` on a new or reset device.
-5. Choose a new administrator password.
-6. Enter the 2.4 GHz Wi-Fi SSID and password.
-7. Enter the LAN IPv4 address and port of an existing Local Vision gateway.
-8. Copy the generated device ID and pairing secret into that gateway.
-9. Save. The camera restarts and the temporary AP is disabled.
+## Simplest backend: one official LocalAI container
 
-A failed connection to the saved Wi-Fi does not leave an AP running in the background. The Home screen remains available so the user can explicitly open **Setup AP** again.
+The camera can connect directly to LocalAI. One LocalAI instance can provide vision, chat, speech-to-text and text-to-speech through OpenAI-compatible endpoints.
 
-## Touch and gesture navigation
+This is an example configuration, not a requirement. Another local service may be used when it exposes the same endpoints, or the earlier signed compatibility gateway can be selected in the portal.
 
-The primary section order is:
+### 1. Start the official container
 
-`Camera -> Voice -> Controls -> Settings -> Camera`
+The LocalAI project recommends its official Docker Compose file because it keeps models, backends, settings and data in persistent volumes:
 
-| Action | Result |
-|---|---|
-| Swipe from right to left | Open the next primary section |
-| Swipe from left to right | Open the previous primary section |
-| Swipe up | Save current control values and return Home |
-| Tap and release | Execute one action at the release position |
-| Tap a bottom icon | Open Camera, Voice, Controls or Settings directly |
+```bash
+curl -fsSL https://localai.io/install/docker-compose.yaml -o docker-compose.yaml
+docker compose up -d
+```
+
+Open the LocalAI interface at:
+
+```text
+http://SERVER_LAN_IP:8080
+```
+
+Do not use `localhost` or `127.0.0.1` in the camera portal. Those addresses would refer to the camera itself. Enter the private IPv4 address of the computer running LocalAI.
+
+### 2. Choose the correct official image
+
+| Hardware | Official image |
+| --- | --- |
+| CPU only | `localai/localai:latest` |
+| NVIDIA CUDA 12 | `localai/localai:latest-gpu-nvidia-cuda-12` |
+| NVIDIA CUDA 13 | `localai/localai:latest-gpu-nvidia-cuda-13` |
+| AMD ROCm | `localai/localai:latest-gpu-hipblas` |
+| Intel GPU | `localai/localai:latest-gpu-intel` |
+| Vulkan | `localai/localai:latest-gpu-vulkan` |
+
+For an NVIDIA container, change the image in `docker-compose.yaml` and enable the NVIDIA GPU block included in that official file. A direct `docker run` setup needs `--gpus all`.
+
+### 3. Install models in LocalAI
+
+Open **Models** in the LocalAI web interface and install:
+
+| Camera function | Example model or alias |
+| --- | --- |
+| Vision and chat | `moondream2-20250414` |
+| Speech-to-text | `whisper-1` |
+| Text-to-speech | `pocket-tts` |
+| Pocket TTS voice | `alba` |
+
+`moondream2-20250414`, `whisper-1` and `pocket-tts` are example names from the LocalAI model gallery and documentation. You may select different compatible models. The names entered in the camera portal must match the installed LocalAI model names exactly.
+
+Pocket TTS is a lightweight English example. For Polish speech output, install a LocalAI TTS model that supports Polish, then enter that model and its supported voice in the camera portal. Vision and transcription can still work when TTS is not installed.
+
+### 4. Optional API key
+
+LocalAI can be started with a shared API key:
+
+```text
+LOCALAI_API_KEY=replace-with-a-private-key
+```
+
+The camera sends this value as:
+
+```text
+Authorization: Bearer <key>
+```
+
+The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080` directly to the internet.
+
+### 5. Connect the camera
+
+1. Start LocalAI on a computer, NAS or home server reachable from the camera LAN.
+2. Tap **Setup AP** on the camera.
+3. Join the AP shown on the display.
+4. Open `http://192.168.4.1`.
+5. Log in using `admin / admin`, unless it was changed earlier.
+6. Enter the camera Wi-Fi settings.
+7. Select **LocalAI direct**.
+8. Enter the server private IPv4 address and port `8080`.
+9. Enter the installed vision, STT, TTS and voice names.
+10. Enter the LocalAI API key when one is configured.
+11. Optionally edit the device name, AP name and AP password.
+12. Save. The camera restarts and checks `/readyz` and `/v1/models`.
+
+The camera and LocalAI host must be able to communicate on the LAN. Guest Wi-Fi and client-isolation modes can prevent device-to-device traffic.
+
+The detailed backend guide is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
+
+## Interface and gestures
+
+The four main pages are shown in the bottom navigation bar:
+
+```text
+Camera -> Voice -> Controls -> Settings -> Camera
+```
+
+| Gesture or control | Result |
+| --- | --- |
+| Swipe right to left | Open the next main page |
+| Swipe left to right | Open the previous main page |
+| Swipe upward | Save local changes and return Home |
+| Swipe upward while Setup AP is open | Close the AP and return Home |
+| Tap a bottom icon | Open that main page directly |
+| Tap the top-left control | Return to the previous level |
 | Hold BOOT for five seconds | Open the five-minute setup AP |
 
-The active bottom icon is highlighted. Brightness, volume, white LED and RGB controls use separate touch areas and execute only after finger release to avoid triggering a neighboring control.
+A complete description of Home, Camera, Voice, Controls, Settings and Setup AP is available in [docs/DEVICE_INTERFACE.md](docs/DEVICE_INTERFACE.md).
 
-## Connecting an existing local gateway
+## Connecting another local server
 
-The camera connects to an existing service through the small Local Vision API below. That service can use any compatible AI, speech or model runtime and must associate the device ID with the pairing secret shown in the setup portal.
+LocalAI direct is the easiest example, but it is not mandatory.
 
-A gateway can run on a workstation, NAS, home server or container host. Its implementation and model choices are intentionally outside this repository.
+You can use another local service that implements these routes:
 
-The camera does not connect directly to Ollama, Whisper, Piper or another model process. An existing gateway must expose the authenticated HTTP interface documented below and may then forward requests to whichever local AI and speech services you already use. A vision-only gateway needs only the health, frame-upload and assistant endpoints. Speech endpoints are optional.
+- `GET /readyz`
+- `GET /v1/models`
+- `POST /v1/chat/completions`
+- `POST /v1/audio/transcriptions`
+- `POST /v1/audio/speech`
 
-### Existing AI and voice services
+The camera sends vision images as JPEG base64 data URLs in an OpenAI-style `image_url` message part.
 
-The model runtimes remain separate from this repository. Use services you already operate, or install them from their maintained upstream projects:
+An existing installation may instead select **Existing Local Vision compatibility gateway**. Its signed API contract is documented in [docs/COMPATIBILITY_GATEWAY.md](docs/COMPATIBILITY_GATEWAY.md).
 
-- [Ollama quickstart](https://docs.ollama.com/quickstart) for a local multimodal model runtime
-- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for optional local speech recognition
-- [Piper](https://github.com/OHF-Voice/piper1-gpl) for optional local speech output
-
-Start those services according to their own documentation, then connect them through an existing gateway that implements the Local Vision API below. The camera must be configured with the gateway host address, not the direct Ollama, Whisper or Piper port. This keeps model-specific setup and updates outside the device repository.
-
-### Basic connection steps
-
-1. Give the gateway host a stable private LAN address.
-2. Run the gateway on the port entered in the device portal.
-3. Add the camera device ID and 64-character lowercase hexadecimal secret to the gateway configuration.
-4. Implement request and response HMAC verification.
-5. Expose the required camera endpoints and any optional voice endpoints.
-6. Open **Settings -> Network + health -> Check services** on the device.
-
-For plain HTTP, the gateway address must be a private IPv4 address. For private HTTPS, the portal also accepts a TLS server name, local CA certificate and a separate signed time-bootstrap port.
-
-### Request authentication
-
-Every request includes:
-
-```text
-X-Device-Id: <device ID>
-X-Nonce: <32 lowercase hexadecimal characters>
-X-Body-SHA256: <SHA-256 of the request body>
-X-Signature: <HMAC-SHA256 signature>
-X-Firmware-Version: <firmware version>
-```
-
-The request signature is the lowercase hexadecimal HMAC-SHA256 of this canonical string:
-
-```text
-METHOD\nPATH\nDEVICE_ID\nNONCE\nBODY_SHA256
-```
-
-The HMAC key is the 32-byte pairing secret represented by the 64 hexadecimal characters shown in the setup portal.
-
-Every successful response must include:
-
-```text
-X-Response-Body-SHA256: <SHA-256 of the response body>
-X-Response-Signature: <HMAC-SHA256 signature>
-```
-
-The response signature uses:
-
-```text
-STATUS_CODE\nPATH\nDEVICE_ID\nREQUEST_NONCE\nRESPONSE_BODY_SHA256
-```
-
-### Required and optional endpoints
-
-| Method and path | Purpose | Minimum response |
-|---|---|---|
-| `GET /api/v1/health` | Service status | `{"status":"ok","ai_ready":true,"stt":false,"tts":false,"ai_model":"model-name"}` |
-| `POST /api/v1/blobs/frame` | Upload an ERF1 RGB565 camera packet | `{"id":"safe-blob-id"}` |
-| `POST /api/v1/assistant` | Ask a vision or text question | `{"text":"answer"}` |
-| `POST /api/v1/blobs/image` | Optional JPEG upload compatibility | `{"id":"safe-blob-id"}` |
-| `POST /api/v1/blobs/audio` | Upload WAV audio for speech recognition | `{"id":"safe-blob-id"}` |
-| `POST /api/v1/transcribe` | Convert an uploaded recording to text | `{"transcript":"recognized text"}` |
-| `POST /api/v1/speech` | Create spoken output | `{"audio_id":"safe-audio-id"}` |
-| `GET /api/v1/blobs/audio-output/{id}` | Download signed WAV output | WAV body |
-| `GET /api/v1/time` | Signed Unix time for private TLS bootstrap | `{"unix":1760000000}` |
-
-Blob IDs must contain 16 to 128 letters, digits, hyphens or underscores.
-
-### Assistant request body
-
-`POST /api/v1/assistant` receives JSON with the fields needed by the current request:
-
-```json
-{
-  "image_id": "optional-frame-id",
-  "transcript": "optional-recognized-question",
-  "prompt": "firmware-provided instruction",
-  "model": "selected-model-name",
-  "language": "en",
-  "synthesize": true
-}
-```
-
-A successful response may include:
-
-```json
-{
-  "text": "Visible answer for the device screen",
-  "transcript": "recognized question",
-  "audio_id": "optional-output-audio-id",
-  "request_id": "optional-request-id",
-  "model": "model-name",
-  "language": "en"
-}
-```
-
-### ERF1 camera packet
-
-`POST /api/v1/blobs/frame` uses content type `application/x-elecrow-rgb565`.
-
-The first 12 bytes are:
-
-| Offset | Value |
-|---|---|
-| `0..3` | ASCII `ERF1` |
-| `4..5` | width, unsigned 16-bit big-endian |
-| `6..7` | height, unsigned 16-bit big-endian |
-| `8` | pixel format `1`, RGB565 big-endian |
-| `9..11` | reserved, currently zero |
-
-The remaining bytes contain `width * height * 2` RGB565 pixel data.
-
-### Voice endpoints
-
-Voice support is optional. The health endpoint controls what the camera enables:
-
-- `stt: true` enables recording upload and transcription
-- `tts: true` enables speech generation and signed WAV download
-
-A gateway that implements only camera vision can return both values as `false`.
+No gateway or model-server source code is bundled in this repository, so those services can be maintained independently from the camera firmware.
 
 ## Building the firmware from source
 
 Requirements:
 
 - Python 3.10 or newer
-- PlatformIO
 - Git
-
-Create a virtual environment and install the pinned build tools:
+- the pinned PlatformIO tools from this repository
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r tools/requirements-build.txt
-```
-
-Build the device firmware:
-
-```bash
 python -m platformio run -e elecrow_ai_camera
 ```
 
@@ -302,44 +264,45 @@ Upload over USB:
 python -m platformio run -e elecrow_ai_camera -t upload
 ```
 
-Generate the static website firmware files after a successful build:
+Generate the browser-installable firmware files after a successful build:
 
 ```bash
 python tools/export_web.py
 ```
 
-Or run the complete website build entry point:
+Or run the complete local site build:
 
 ```bash
 bash scripts/build_site.sh
 ```
 
-The version is defined once in `VERSION` and generated into `include/generated_version.h` during the build. The number displayed on the camera, website manifest and downloaded firmware metadata therefore comes from the same source.
+The version is defined once in `VERSION` and generated into `include/generated_version.h`. The number shown on the camera and in browser firmware manifests comes from the same source.
 
 ## Project layout
 
 ```text
 include/          Firmware configuration and board definitions
-src/              ESP32-S3 device firmware
-scripts/          Version generation and website build entry point
+src/              ESP32-S3 camera firmware
+scripts/          Version generation and build entry point
 tools/            Firmware export utility and pinned build requirements
 web/              Static update page and device photographs
-docs/images/      Photographs used in this README
+docs/             LocalAI, interface and compatibility documentation
 ```
-
 
 ## Privacy and security notes
 
-- No home Wi-Fi password or private deployment secret is stored in this repository.
-- Device ID and pairing secret are generated independently on each camera.
-- Setup and device preferences are stored in NVS.
-- Normal browser updates preserve NVS when erase is disabled.
+- No home Wi-Fi password or deployment secret is stored in this repository.
+- LocalAI requests are sent only to the configured LAN address.
+- The optional API key is stored in device NVS and is not included in public firmware.
+- Only a frame confirmed by the user is sent for visual analysis.
 - The setup AP is off during normal operation and closes after five minutes.
-- The administrator password must be changed from the documented default before settings can be opened.
-- HMAC protects authenticity and integrity, but plain HTTP does not encrypt LAN traffic.
-- Private TLS can be enabled with a local CA when transport confidentiality is required.
+- The documented web login is `admin / admin`; changing it is optional.
+- Normal browser updates preserve NVS when erase is disabled.
+- Direct LocalAI uses HTTP on the private LAN and does not encrypt local traffic.
+- The optional compatibility gateway supports HMAC authentication and private TLS.
+- Secure Boot and Flash Encryption are not enabled.
 
-See [SECURITY.md](SECURITY.md) for reporting and device-specific security details.
+See [SECURITY.md](SECURITY.md) for the complete security model.
 
 ## More projects
 
@@ -347,9 +310,6 @@ See [SECURITY.md](SECURITY.md) for reporting and device-specific security detail
 - [CrowPanel Pocket Arcade](https://pocket-arcade.lepczynski.it/)
 - [Admin Toolkit](https://admintoolkit.lepczynski.it/)
 - [ESP32 E-Paper Weather Station](https://github.com/lepczynski-cloud/esp32-e-paper-weather-station)
-- [More projects on GitHub](https://github.com/lepczynski-cloud)
-- [Blog](https://lepczynski.it/)
-- [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
 ## License
 

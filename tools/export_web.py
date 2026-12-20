@@ -125,7 +125,7 @@ def factory_manifest(version: str) -> dict:
 def update_manifest(version: str) -> dict:
     manifest = base_manifest(
         version,
-        "Firmware update. Leave erase disabled to keep Wi-Fi, pairing and device settings.",
+        "Firmware update. Leave erase disabled to keep Wi-Fi, LocalAI and device settings.",
     )
     # ESP Web Tools cannot identify this firmware through Improv Serial, so it
     # presents it as a new installation. Let the user leave erase disabled to

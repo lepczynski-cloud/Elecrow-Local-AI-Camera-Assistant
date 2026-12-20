@@ -219,7 +219,7 @@ void showHome() {
   stopVoiceSession();
   previewEnabled = false;
   clearPendingCapture();
-  display.showHome(services);
+  display.showHome(services, settingsStore.current().deviceName);
   noteInteraction();
 }
 
@@ -258,6 +258,11 @@ void runConfigPortal(const String& reason) {
   Serial.println("[setup] URL=http://192.168.4.1");
   while (configPortal.handle()) {
     display.tick();
+    const UiAction action = display.pollAction();
+    if (action == UiAction::BackHome || action == UiAction::Back) {
+      Serial.println("[setup] setup AP closed from touchscreen");
+      break;
+    }
   }
   configPortal.end();
 
@@ -269,7 +274,7 @@ void runConfigPortal(const String& reason) {
       if (localAi.begin(settingsStore.current(), error)) {
         clientReady = true;
       } else {
-        Serial.println("[gateway] configuration error after setup window: " + error);
+        Serial.println("[local-ai] configuration error after setup window: " + error);
       }
     }
     if (clientReady && WiFi.status() == WL_CONNECTED) refreshGateway(false);
@@ -332,11 +337,11 @@ bool refreshGateway(const bool showProgress) {
   lastGatewayAttempt = millis();
 
   if (!gatewayReady) {
-    Serial.println("[gateway] health check failed: " + error);
+    Serial.println("[local-ai] health check failed: " + error);
     return false;
   }
 
-  Serial.printf("[gateway] ready, default model=%s, STT=%s, TTS=%s\n",
+  Serial.printf("[local-ai] ready, default model=%s, STT=%s, TTS=%s\n",
                 localAi.capabilities().aiModel.c_str(),
                 services.stt ? "ready" : "offline",
                 services.tts ? "ready" : "offline");
@@ -356,7 +361,7 @@ bool ensureGatewayReady(const bool requireVoice = false) {
   if (!gatewayReady || requireVoice) refreshGateway(false);
   if (!gatewayReady || !services.ai) {
     showRecoverableError(
-        "The configured local AI gateway is offline. Check its address and service status, then run Health.");
+        "The configured local AI service is offline. Check its LAN address, model names and status, then run Health.");
     return false;
   }
   if (requireVoice && !services.stt) {
@@ -1381,16 +1386,18 @@ void setup() {
   applyControls();
 
   if (!settingsStore.hasNetworkConfiguration()) {
-    runConfigPortal("First-time network and gateway setup");
-    if (!settingsStore.hasNetworkConfiguration()) {
-      services = UiServiceState{};
-      showHome();
-      lastGatewayAttempt = millis();
-      lastRuntimeLogAt = millis();
-      lastInteractionAt = millis();
-      logRuntime("setup complete without network configuration");
-      return;
-    }
+    services = UiServiceState{};
+    WiFi.mode(WIFI_OFF);
+    display.showStartup(
+        "Setup is not configured. Open Setup AP on Home when you are ready.",
+        services, 100);
+    delay(650);
+    showHome();
+    lastGatewayAttempt = millis();
+    lastRuntimeLogAt = millis();
+    lastInteractionAt = millis();
+    logRuntime("setup complete without network configuration");
+    return;
   }
 
   if (!localAi.begin(settingsStore.current(), error)) {

@@ -36,7 +36,7 @@ class LocalAiClient {
   bool uploadAudio(const uint8_t* data, size_t size, String& blobId,
                    String& error);
 
-  // Voice is split into deterministic stages. This lets firmware detect
+  // Voice remains split into deterministic stages. This lets firmware detect
   // allow-listed device commands and camera intent before involving the LLM.
   bool transcribe(const String& audioId, const String& language,
                   String& transcript, String& error);
@@ -48,6 +48,7 @@ class LocalAiClient {
   bool downloadAudio(const String& audioId, OwnedBuffer& wav, String& error);
 
   bool usesTls() const { return settings_.useTls; }
+  bool usesLocalAi() const { return settings_.backend == AiBackend::LocalAi; }
   IPAddress serverAddress() const { return settings_.gatewayIp; }
   uint16_t serverPort() const { return settings_.gatewayPort; }
   uint16_t timePort() const { return settings_.timePort; }
@@ -57,6 +58,31 @@ class LocalAiClient {
  private:
   bool synchronizeTime(String& error);
   bool isSafeBlobId(const String& value) const;
+
+  // Direct LocalAI adapter. The camera talks to the official OpenAI-compatible
+  // endpoints and only stages one confirmed image/audio clip at a time.
+  bool directHealthCheck(String& error);
+  bool directTranscribe(const String& language, String& transcript,
+                        String& error);
+  bool directAsk(const String& transcript, const String& prompt,
+                 const String& model, const String& language,
+                 AssistantResponse& response, String& error);
+  bool directSynthesize(const String& text, const String& language,
+                        bool appendFollowUp, String& audioId, String& error);
+  bool directStringRequest(const String& method, const String& path,
+                           const char* contentType, const uint8_t* body,
+                           size_t bodySize, String& responseBody,
+                           size_t maximumResponseBytes, String& error);
+  bool directBinaryPost(const String& path, const char* contentType,
+                        const uint8_t* body, size_t bodySize,
+                        size_t maximumBytes, OwnedBuffer& output,
+                        String& error);
+  bool rawFrameToJpeg(const uint8_t* data, size_t size, OwnedBuffer& jpeg,
+                      String& error);
+  bool copyToPsram(const uint8_t* data, size_t size, OwnedBuffer& output,
+                   String& error, const char* description);
+
+  // Optional signed Local Vision compatibility gateway.
   bool signedStringRequest(const String& method, const String& path,
                            const char* contentType, const uint8_t* body,
                            size_t bodySize, String& responseBody, String& error);
@@ -84,6 +110,9 @@ class LocalAiClient {
   DeviceSettings settings_;
   GatewayCapabilities capabilities_;
   String baseUrl_;
+  OwnedBuffer directImageJpeg_;
+  OwnedBuffer directAudioWav_;
+  OwnedBuffer directSpeechWav_;
   bool timeSynchronized_ = false;
   bool ready_ = false;
 };

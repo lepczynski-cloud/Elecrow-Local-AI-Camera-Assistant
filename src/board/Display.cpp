@@ -226,11 +226,11 @@ void Display::showStartup(const String& message, const UiServiceState& services,
   gfx.printf("%u%%", progressPercent);
 }
 
-void Display::showHome(const UiServiceState& services) {
+void Display::showHome(const UiServiceState& services, const String& deviceName) {
   screen_ = UiScreen::Home;
   services_ = services;
   drawBackground();
-  drawHeader("LOCAL VISION", "Private camera assistant");
+  drawHeader("LOCAL VISION", displaySafe(deviceName).substring(0, 30));
   drawServiceStrip(services, 50);
 
   drawButton(10, 84, 220, 34, "Setup AP", ICON_PORTAL, true, false,
@@ -460,7 +460,7 @@ void Display::showSettings(const UiAssistantState& assistant,
   drawButton(10, 56, 220, 79, "Assistant", ICON_AI, true, false,
              assistant.language + " | " + assistant.model);
   drawButton(10, 145, 220, 79, "Network + health", ICON_WIFI, true, false,
-             services.ai ? "Gateway ready" : "Check local services");
+             services.ai ? "Local AI ready" : "Check local AI");
   drawMainNavigation(UiScreen::Settings);
 }
 
@@ -500,7 +500,7 @@ void Display::showNetworkSettings(const String& localIp, const String& gateway,
   screen_ = UiScreen::NetworkSettings;
   services_ = services;
   drawBackground();
-  drawHeader("NETWORK", "Private local services", true);
+  drawHeader("NETWORK", "Local AI and Wi-Fi", true);
   drawCard(10, 50, 220, 89, kSurface, kBorder);
   gfx.setTextColor(kMuted, kSurface);
   gfx.setCursor(20, 60);
@@ -510,7 +510,7 @@ void Display::showNetworkSettings(const String& localIp, const String& gateway,
   gfx.print(displaySafe(localIp).substring(0, 30));
   gfx.setTextColor(kMuted, kSurface);
   gfx.setCursor(20, 101);
-  gfx.print("GATEWAY");
+  gfx.print("AI SERVER");
   gfx.setTextColor(kText, kSurface);
   gfx.setCursor(20, 117);
   gfx.print(displaySafe(gateway).substring(0, 30));
@@ -565,9 +565,9 @@ void Display::updateCaptureCountdown(const uint8_t secondsRemaining,
 
 void Display::showPortal(const String& ssid, const String& password,
                          const bool defaultAdminPassword) {
-  screen_ = UiScreen::NetworkSettings;
+  screen_ = UiScreen::Portal;
   drawBackground();
-  drawHeader("SETUP AP", "Closes automatically after 5 minutes");
+  drawHeader("SETUP AP", "Swipe up to close | 5 minute limit");
   drawCard(10, 48, 220, 224, kSurface, kAccent);
 
   gfx.setTextColor(kMuted, kSurface);
@@ -586,13 +586,13 @@ void Display::showPortal(const String& ssid, const String& password,
 
   gfx.setTextColor(kMuted, kSurface);
   gfx.setCursor(22, 145);
-  gfx.print(defaultAdminPassword ? "FIRST WEB LOGIN" : "WEB LOGIN");
+  gfx.print("WEB LOGIN");
   gfx.setTextColor(kText, kSurface);
   gfx.setCursor(22, 161);
   gfx.print(defaultAdminPassword ? "admin / admin" : "username: admin");
-  gfx.setTextColor(defaultAdminPassword ? kAmber : kMuted, kSurface);
+  gfx.setTextColor(kMuted, kSurface);
   gfx.setCursor(22, 179);
-  gfx.print(defaultAdminPassword ? "Password change required"
+  gfx.print(defaultAdminPassword ? "Default login may stay unchanged"
                                  : "Use your saved password");
 
   gfx.setTextColor(kMuted, kSurface);
@@ -605,7 +605,7 @@ void Display::showPortal(const String& ssid, const String& password,
   gfx.setFont(&fonts::Font0);
   gfx.setTextColor(kMuted, kSurface);
   gfx.setCursor(22, 252);
-  gfx.print("AP is normally off");
+  gfx.print("Swipe up to close AP now");
 }
 
 void Display::showListening(const String& language, const bool includeCamera,
@@ -1259,6 +1259,8 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
     case UiScreen::NetworkSettings:
       if (inside(x, y, 10, 150, 220, 55)) return UiAction::RefreshHealth;
       if (inside(x, y, 10, 214, 220, 55)) return UiAction::OpenPortal;
+      break;
+    case UiScreen::Portal:
       break;
     case UiScreen::CaptureConfirm:
       if (inside(x, y, 8, 224, 108, 53)) return UiAction::RetakeFrame;

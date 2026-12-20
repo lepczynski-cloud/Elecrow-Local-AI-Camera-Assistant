@@ -18,19 +18,40 @@ inline const char* assistantLanguageName(const AssistantLanguage language) {
   return language == AssistantLanguage::Polish ? "Polish" : "English";
 }
 
+enum class AiBackend : uint8_t {
+  LocalAi = 0,
+  LocalVisionGateway = 1,
+};
+
+inline const char* aiBackendName(const AiBackend backend) {
+  return backend == AiBackend::LocalVisionGateway
+             ? "Local Vision gateway"
+             : "LocalAI direct";
+}
+
 struct DeviceSettings {
   bool networkConfigured = false;
   String wifiSsid;
   String wifiPassword;
-  IPAddress gatewayIp;
-  uint16_t gatewayPort = 8443;
-  uint16_t timePort = 8080;
-  bool useTls = false;
 
-  // A unique identity is created on the device and retained in NVS. It is not
-  // embedded in the public firmware image.
+  // The same address and port fields are used by both supported backends.
+  // In LocalAI mode they point directly at the official LocalAI container.
+  // In gateway mode they point at the optional Local Vision compatibility API.
+  AiBackend backend = AiBackend::LocalAi;
+  IPAddress gatewayIp;
+  uint16_t gatewayPort = 8080;
+  uint16_t timePort = 8081;
+  bool useTls = false;
+  String localAiApiKey;
+
+  // A fixed pairing identity is retained for the optional signed gateway mode.
+  // It is generated on the device and is never embedded in public firmware.
   String deviceId;
   String sharedSecretHex;
+
+  // User-facing names can be changed from the temporary setup portal.
+  String deviceName;
+  String setupApSsid;
   String setupApPassword = "localvision";
   String adminPassword = "admin";
   String tlsServerName;
@@ -42,7 +63,10 @@ struct DeviceSettings {
   uint8_t rgbPreset = 0;
   uint8_t rgbLastPreset = 1;
 
-  String aiModel = "qwen3-vl:8b";
+  String aiModel = "moondream2-20250414";
+  String sttModel = "whisper-1";
+  String ttsModel = "pocket-tts";
+  String ttsVoice = "alba";
   AssistantLanguage assistantLanguage = AssistantLanguage::English;
   bool continuousConversation = true;
   bool visionAutoApply = true;
@@ -50,6 +74,7 @@ struct DeviceSettings {
 
   String gatewayIpText() const { return gatewayIp.toString(); }
   bool adminPasswordIsDefault() const { return adminPassword == "admin"; }
+  bool usesLocalAi() const { return backend == AiBackend::LocalAi; }
 };
 
 class DeviceSettingsStore {

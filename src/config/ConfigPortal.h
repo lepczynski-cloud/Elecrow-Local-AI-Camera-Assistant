@@ -33,7 +33,7 @@ class ConfigPortal {
   void handleCaptiveRedirect();
 
   bool isAuthenticated() const;
-  bool requireAuthenticated(bool allowDefaultPassword = false);
+  bool requireAuthenticated();
   bool validCsrf() const;
   void setSessionCookie();
   void clearSessionCookie();

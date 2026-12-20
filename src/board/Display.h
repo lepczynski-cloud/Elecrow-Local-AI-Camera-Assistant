@@ -40,6 +40,7 @@ enum class UiScreen : uint8_t {
   AssistantSettings,
   BehaviorSettings,
   NetworkSettings,
+  Portal,
   CaptureConfirm,
   Listening,
   Busy,
@@ -100,7 +101,7 @@ class Display {
   void playBootAnimation();
   void showStartup(const String& message, const UiServiceState& services,
                    uint8_t progressPercent);
-  void showHome(const UiServiceState& services);
+  void showHome(const UiServiceState& services, const String& deviceName);
   void showCamera(bool previewActive, const UiServiceState& services,
                   const String& hint = "");
   void showVoice(const UiServiceState& services, bool includeCamera,
