@@ -176,9 +176,10 @@ docker compose up -d</code></pre>
         </div>
 
         <article class="instruction-card model-card">
-          <h3>Install example models, then enter the same names in the camera</h3>
+          <h3>Choose models for chat, vision and voice</h3>
           <div class="model-list">
-            <div><strong>Vision and chat</strong><code>moondream2-20250414</code></div>
+            <div><strong>Chat</strong><code>gemma-4-e2b-it-qat-q4_0</code></div>
+            <div><strong>Vision</strong><code>moondream2-20250414</code></div>
             <div><strong>Speech-to-text</strong><code>whisper-1</code></div>
             <div><strong>Text-to-speech</strong><code>pocket-tts</code></div>
             <div><strong>Pocket TTS voice</strong><code>alba</code></div>
@@ -186,11 +187,13 @@ docker compose up -d</code></pre>
           <ol class="simple-steps">
             <li>Open the LocalAI web interface and install the models from <strong>Models</strong>.</li>
             <li>On the camera, open <strong>Setup AP</strong> and select <strong>LocalAI direct</strong>.</li>
-            <li>Enter the LocalAI host private IPv4 address, port <code>8080</code>, model names and optional API key.</li>
-            <li>Save. The camera checks LocalAI and uses it for questions, confirmed images, transcription and speech.</li>
+            <li>Enter the LocalAI host private IPv4 address, port <code>8080</code> and optional API key.</li>
+            <li>Tap <strong>Detect LocalAI / load models</strong> in the camera setup portal. Choose the installed chat, vision, STT and TTS IDs. If Wi-Fi is not connected yet, save the settings first and reopen Setup AP. Manual model entry also works.</li>
+            <li>Save and restart. Open <strong>Settings &gt; Network + health &gt; Check services</strong> to see the API and individual model status.</li>
           </ol>
+          <p class="small-note"><strong>Model choice:</strong> The names above are examples. Moondream is a small vision model; a dedicated chat model is better for general questions. You can also use one compatible multimodal model in both fields. Alba is a built-in voice, not a separate model. If the screen reports Gateway HTTP 404, select LocalAI direct and save. Listed models may still need a warm-up request before inference.</p>
           <p class="small-note"><strong>Language note:</strong> Pocket TTS is an English example. For Polish speech output, install another LocalAI TTS model that supports Polish and enter that model and voice in the camera portal.</p>
-          <p class="small-note"><strong>Existing server:</strong> LocalAI is optional. Another LAN service can be used when it exposes compatible <code>/v1/chat/completions</code>, <code>/v1/audio/transcriptions</code> and <code>/v1/audio/speech</code> routes.</p>
+          <p class="small-note"><strong>Existing server:</strong> LocalAI is optional. Another LAN service can be used when it exposes compatible <code>/v1/models</code>, <code>/v1/chat/completions</code>, <code>/v1/audio/transcriptions</code> and <code>/v1/audio/speech</code> routes.</p>
           <div class="resource-links">
             <a href="https://localai.io/docs/start/quickstart/" target="_blank" rel="noopener noreferrer">Official LocalAI quickstart</a>
             <a href="https://localai.io/docs/models/capabilities/vision/" target="_blank" rel="noopener noreferrer">Official vision guide</a>

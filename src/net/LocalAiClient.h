@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <NetworkClient.h>
 
 #include "config/DeviceSettings.h"
@@ -17,17 +18,23 @@ struct AssistantResponse {
 
 struct GatewayCapabilities {
   bool aiReady = false;
+  bool visionReady = false;
   bool sttReady = false;
   bool ttsReady = false;
   String aiModel;
   String aiError;
+  String visionError;
   String voiceError;
 };
 
 class LocalAiClient {
  public:
   bool begin(const DeviceSettings& settings, String& error);
+  // True means the service API is reachable and its response is valid.
+  // Model presence is reported independently in capabilities().
   bool healthCheck(String& error);
+  bool discoverModels(JsonDocument& models, String& error);
+  int lastHttpStatus() const { return lastHttpStatus_; }
 
   bool uploadImage(const uint8_t* data, size_t size, String& blobId,
                    String& error);
@@ -115,4 +122,5 @@ class LocalAiClient {
   OwnedBuffer directSpeechWav_;
   bool timeSynchronized_ = false;
   bool ready_ = false;
+  int lastHttpStatus_ = 0;
 };

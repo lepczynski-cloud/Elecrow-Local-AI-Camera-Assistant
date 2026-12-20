@@ -7,7 +7,7 @@
 
 namespace {
 constexpr char kNamespace[] = "local-ai";
-constexpr uint32_t kSchemaVersion = 4;
+constexpr uint32_t kSchemaVersion = 5;
 constexpr size_t kMaximumCaBytes = 4096;
 constexpr size_t kMaximumApiKeyBytes = 256;
 constexpr char kDefaultSetupApPassword[] = "localvision";
@@ -140,6 +140,7 @@ void DeviceSettingsStore::loadDefaults() {
   settings_.setupApPassword = kDefaultSetupApPassword;
   settings_.adminPassword = kDefaultAdminPassword;
   settings_.aiModel = kDefaultAiModel;
+  settings_.visionModel = kDefaultAiModel;
   settings_.sttModel = kDefaultSttModel;
   settings_.ttsModel = kDefaultTtsModel;
   settings_.ttsVoice = kDefaultTtsVoice;
@@ -275,6 +276,11 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
 
   const String savedModel = preferences.getString("ai_model", settings_.aiModel);
   settings_.aiModel = isAllowedModel(savedModel) ? savedModel : String(kDefaultAiModel);
+  // v0.8.0 and older used one model for both roles. Preserve that choice.
+  const String savedVision = schema >= 5
+      ? preferences.getString("vision_model", settings_.aiModel)
+      : settings_.aiModel;
+  settings_.visionModel = isAllowedModel(savedVision) ? savedVision : settings_.aiModel;
   if (schema >= 4) {
     const String savedStt = preferences.getString("stt_model", settings_.sttModel);
     const String savedTts = preferences.getString("tts_model", settings_.ttsModel);
@@ -299,6 +305,7 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     preferences.putUChar("backend", static_cast<uint8_t>(settings_.backend));
     preferences.putString("device_name", settings_.deviceName);
     preferences.putString("ap_ssid", settings_.setupApSsid);
+    preferences.putString("vision_model", settings_.visionModel);
     preferences.putString("stt_model", settings_.sttModel);
     preferences.putString("tts_model", settings_.ttsModel);
     preferences.putString("tts_voice", settings_.ttsVoice);
@@ -354,6 +361,7 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   ok = preferences.putString("ap_pw", candidate.setupApPassword) > 0 && ok;
   ok = preferences.putString("admin_pw", candidate.adminPassword) > 0 && ok;
   ok = preferences.putString("ai_model", candidate.aiModel) > 0 && ok;
+  ok = preferences.putString("vision_model", candidate.visionModel) > 0 && ok;
   ok = preferences.putString("stt_model", candidate.sttModel) > 0 && ok;
   ok = preferences.putString("tts_model", candidate.ttsModel) > 0 && ok;
   ok = preferences.putString("tts_voice", candidate.ttsVoice) > 0 && ok;
@@ -506,6 +514,7 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     return false;
   }
   if (!isAllowedModel(candidate.aiModel) ||
+      !isAllowedModel(candidate.visionModel) ||
       !isAllowedModel(candidate.sttModel) ||
       !isAllowedModel(candidate.ttsModel)) {
     error = "One of the configured model names contains unsupported characters.";

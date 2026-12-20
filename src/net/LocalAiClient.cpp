@@ -60,16 +60,17 @@ class FixedTargetSecureClient final : public NetworkClientSecure {
 
 class BoundedStringSink final : public Stream {
  public:
-  explicit BoundedStringSink(const size_t capacity) : capacity_(capacity) {
-    value_.reserve(capacity);
-  }
+  explicit BoundedStringSink(const size_t capacity) : capacity_(capacity) {}
 
   size_t write(const uint8_t value) override {
     if (value_.length() >= capacity_) {
       overflow_ = true;
       return 0;
     }
-    value_ += static_cast<char>(value);
+    if (!value_.concat(static_cast<char>(value))) {
+      overflow_ = true;
+      return 0;
+    }
     return 1;
   }
 
@@ -77,8 +78,10 @@ class BoundedStringSink final : public Stream {
     if (buffer == nullptr || size == 0) return 0;
     const size_t remaining = capacity_ - value_.length();
     const size_t accepted = std::min(size, remaining);
-    for (size_t i = 0; i < accepted; ++i) {
-      value_ += static_cast<char>(buffer[i]);
+    if (accepted && !value_.concat(reinterpret_cast<const char*>(buffer),
+                                    static_cast<unsigned int>(accepted))) {
+      overflow_ = true;
+      return 0;
     }
     if (accepted != size) overflow_ = true;
     return accepted;
@@ -270,6 +273,7 @@ bool modelListContains(JsonDocument& document, const String& requested) {
 
 bool LocalAiClient::begin(const DeviceSettings& settings, String& error) {
   ready_ = false;
+  lastHttpStatus_ = 0;
   timeSynchronized_ = false;
   capabilities_ = GatewayCapabilities{};
   directImageJpeg_.reset();
@@ -323,6 +327,8 @@ String LocalAiClient::gatewayDescription() const {
 
 bool LocalAiClient::healthCheck(String& error) {
   capabilities_ = GatewayCapabilities{};
+  lastHttpStatus_ = 0;
+  error = "";
   if (settings_.backend == AiBackend::LocalAi) {
     return directHealthCheck(error);
   }
@@ -332,6 +338,9 @@ bool LocalAiClient::healthCheck(String& error) {
   String body;
   if (!signedStringRequest("GET", "/api/v1/health", nullptr, nullptr, 0,
                            body, error)) {
+    if (lastHttpStatus_ == 404) {
+      error = "Gateway HTTP 404. For LocalAI select LocalAI direct in Setup AP and save.";
+    }
     return false;
   }
   JsonDocument document;
@@ -345,6 +354,7 @@ bool LocalAiClient::healthCheck(String& error) {
   }
 
   capabilities_.aiReady = document["ai_ready"] | false;
+  capabilities_.visionReady = capabilities_.aiReady;
   capabilities_.sttReady = document["stt"] | false;
   capabilities_.ttsReady = document["tts"] | false;
   capabilities_.aiModel = String(document["ai_model"] | "");
@@ -356,51 +366,56 @@ bool LocalAiClient::healthCheck(String& error) {
     if (capabilities_.aiError.length() > 0) {
       error += ": " + capabilities_.aiError;
     }
+    capabilities_.aiError = error;
+    capabilities_.visionError = error;
+  }
+  return true;
+}
+
+bool LocalAiClient::discoverModels(JsonDocument& models, String& error) {
+  // /v1/models is the portable API check. /readyz can be empty, absent,
+  // or temporarily unavailable and is not required for compatible servers.
+  String modelsBody;
+  if (!directStringRequest("GET", "/v1/models", nullptr, nullptr, 0,
+                           modelsBody, kMaximumModelsResponseBytes, error)) {
+    return false;
+  }
+  JsonDocument filter;
+  filter["data"][0]["id"] = true;
+  models.clear();
+  if (deserializeJson(models, modelsBody, DeserializationOption::Filter(filter)) ||
+      !models["data"].is<JsonArray>()) {
+    error = "HTTP " + String(lastHttpStatus_) + ": /v1/models did not return a valid model list.";
     return false;
   }
   return true;
 }
 
 bool LocalAiClient::directHealthCheck(String& error) {
-  String readiness;
-  if (!directStringRequest("GET", "/readyz", nullptr, nullptr, 0, readiness,
-                           4096, error)) {
-    error = "LocalAI is not ready. " + error;
-    return false;
-  }
-
-  String modelsBody;
-  if (!directStringRequest("GET", "/v1/models", nullptr, nullptr, 0,
-                           modelsBody, kMaximumModelsResponseBytes, error)) {
-    error = "LocalAI is reachable, but its model list cannot be read. " + error;
-    return false;
-  }
   JsonDocument models;
-  if (deserializeJson(models, modelsBody)) {
-    error = "LocalAI returned an invalid model list.";
-    return false;
-  }
+  if (!discoverModels(models, error)) return false;
 
   capabilities_.aiModel = settings_.aiModel;
   capabilities_.aiReady = modelListContains(models, settings_.aiModel);
+  capabilities_.visionReady = modelListContains(models, settings_.visionModel);
   capabilities_.sttReady = modelListContains(models, settings_.sttModel);
   capabilities_.ttsReady = modelListContains(models, settings_.ttsModel);
 
   if (!capabilities_.aiReady) {
-    capabilities_.aiError = "Model '" + settings_.aiModel + "' is not installed";
-    error = "LocalAI is ready, but the configured vision/chat model '" +
-            settings_.aiModel + "' is not listed by /v1/models.";
-    return false;
+    capabilities_.aiError = "Chat model not listed: " + settings_.aiModel;
   }
-  if (!capabilities_.sttReady || !capabilities_.ttsReady) {
-    capabilities_.voiceError = "Missing LocalAI voice model:";
-    if (!capabilities_.sttReady) {
-      capabilities_.voiceError += " STT '" + settings_.sttModel + "'";
-    }
-    if (!capabilities_.ttsReady) {
-      capabilities_.voiceError += " TTS '" + settings_.ttsModel + "'";
-    }
+  if (!capabilities_.visionReady) {
+    capabilities_.visionError = "Vision model not listed: " + settings_.visionModel;
   }
+  if (!capabilities_.sttReady) {
+    capabilities_.voiceError = "STT model not listed: " + settings_.sttModel;
+  }
+  if (!capabilities_.ttsReady) {
+    if (capabilities_.voiceError.length()) capabilities_.voiceError += "; ";
+    capabilities_.voiceError += "TTS model not listed: " + settings_.ttsModel;
+  }
+  // A listed model is not a guarantee of inference readiness or modality.
+  // Chat, vision, transcription and speech report their own runtime errors.
   return true;
 }
 
@@ -610,6 +625,7 @@ bool LocalAiClient::ask(const String& imageId, const String& transcript,
   }
 
   if (settings_.backend == AiBackend::LocalAi) {
+    if (!hasImage) directImageJpeg_.reset();
     if (hasImage &&
         (imageId != kDirectImageId || directImageJpeg_.empty())) {
       error = "The confirmed LocalAI camera frame is no longer available.";
@@ -699,7 +715,8 @@ bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
 
   const String commonPrefix =
       "{\"model\":\"" + jsonEscape(model) +
-      "\",\"stream\":false,\"temperature\":0.2,\"max_tokens\":300,"
+      "\",\"stream\":false,\"temperature\":0.2,\"max_tokens\":" +
+      String(directImageJpeg_.empty() ? 160 : 96) + ","
       "\"messages\":[{\"role\":\"system\",\"content\":\"" +
       jsonEscape(systemPrompt) + "\"},{\"role\":\"user\",\"content\":";
 
@@ -935,6 +952,7 @@ bool LocalAiClient::directStringRequest(
     const String& method, const String& path, const char* contentType,
     const uint8_t* body, const size_t bodySize, String& responseBody,
     const size_t maximumResponseBytes, String& error) {
+  lastHttpStatus_ = 0;
   if (!ready_ || settings_.backend != AiBackend::LocalAi) {
     error = "The direct LocalAI client is not initialized.";
     return false;
@@ -943,7 +961,8 @@ bool LocalAiClient::directStringRequest(
   WiFiClient client;
   HTTPClient http;
   http.setConnectTimeout(app_config::SERVER_CONNECT_TIMEOUT_MS);
-  http.setTimeout(app_config::SERVER_REQUEST_TIMEOUT_MS);
+  http.setTimeout(method == "GET" ? app_config::SERVER_HEALTH_TIMEOUT_MS
+                                  : app_config::SERVER_REQUEST_TIMEOUT_MS);
   http.setReuse(false);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, baseUrl_ + path)) {
@@ -966,6 +985,8 @@ bool LocalAiClient::directStringRequest(
                                   const_cast<uint8_t*>(body), bodySize);
   }
 
+  lastHttpStatus_ = statusCode;
+  Serial.printf("[local-ai] %s %s -> %d\n", method.c_str(), path.c_str(), statusCode);
   if (statusCode < 200 || statusCode >= 300) {
     String detail;
     if (statusCode > 0 && http.getSize() >= 0 &&
@@ -975,13 +996,18 @@ bool LocalAiClient::directStringRequest(
     error = statusCode < 0
                 ? "Cannot connect to " + gatewayDescription() + " (" +
                       httpError(statusCode) + ")."
-                : "LocalAI request failed: " + httpError(statusCode);
+                : path + ": " + httpError(statusCode);
     if (detail.length() > 0) error += " - " + detail;
     http.end();
     return false;
   }
 
   const int declaredSize = http.getSize();
+  if (declaredSize == 0) {
+    responseBody = "";
+    http.end();
+    return true;
+  }
   if (declaredSize > static_cast<int>(maximumResponseBytes)) {
     error = "The LocalAI JSON response exceeds the size limit.";
     http.end();
@@ -1008,6 +1034,7 @@ bool LocalAiClient::directBinaryPost(const String& path,
                                      const size_t maximumBytes,
                                      OwnedBuffer& output, String& error) {
   output.reset();
+  lastHttpStatus_ = 0;
   if (!ready_ || settings_.backend != AiBackend::LocalAi) {
     error = "The direct LocalAI client is not initialized.";
     return false;
@@ -1033,6 +1060,8 @@ bool LocalAiClient::directBinaryPost(const String& path,
 
   const int statusCode =
       http.sendRequest("POST", const_cast<uint8_t*>(body), bodySize);
+  lastHttpStatus_ = statusCode;
+  Serial.printf("[local-ai] POST %s -> %d\n", path.c_str(), statusCode);
   if (statusCode < 200 || statusCode >= 300) {
     String detail;
     if (statusCode > 0 && http.getSize() >= 0 &&
@@ -1042,7 +1071,7 @@ bool LocalAiClient::directBinaryPost(const String& path,
     error = statusCode < 0
                 ? "Cannot connect to " + gatewayDescription() + " (" +
                       httpError(statusCode) + ")."
-                : "LocalAI speech request failed: " + httpError(statusCode);
+                : path + ": " + httpError(statusCode);
     if (detail.length() > 0) error += " - " + detail;
     http.end();
     return false;
@@ -1216,6 +1245,8 @@ bool LocalAiClient::performStringRequest(
                                   const_cast<uint8_t*>(body), bodySize);
   }
 
+  lastHttpStatus_ = statusCode;
+  Serial.printf("[gateway] %s %s -> %d\n", method.c_str(), path.c_str(), statusCode);
   if (statusCode < 200 || statusCode >= 300) {
     String serverMessage;
     if (statusCode > 0 && http.getSize() >= 0 && http.getSize() <= 4096) {

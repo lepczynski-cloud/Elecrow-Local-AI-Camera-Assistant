@@ -15,6 +15,7 @@ class ConfigPortal {
   void end();
 
   bool active() const { return active_; }
+  bool restartPending() const { return restartAt_ != 0; }
   const String& apSsid() const { return apSsid_; }
   const String& apPassword() const { return apPassword_; }
   IPAddress apAddress() const { return apAddress_; }
@@ -28,6 +29,7 @@ class ConfigPortal {
   void handlePasswordChange();
   void handleSettingsPage();
   void handleSave();
+  void handleDiscoverModels();
   void handleReset();
   void handleLogout();
   void handleCaptiveRedirect();

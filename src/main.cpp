@@ -134,6 +134,7 @@ UiAssistantState assistantUiState() {
   const DeviceSettings& settings = settingsStore.current();
   UiAssistantState state;
   state.model = settings.aiModel;
+  state.directBackend = settings.usesLocalAi();
   state.language = assistantLanguageName(settings.assistantLanguage);
   state.continuousConversation = settings.continuousConversation;
   state.visionAutoApply = settings.visionAutoApply;
@@ -192,9 +193,13 @@ void saveControls() {
 void updateServiceStateFromRuntime() {
   services.wifi = WiFi.status() == WL_CONNECTED;
   if (!services.wifi) {
+    gatewayReady = false;
+    services.server = false;
     services.ai = false;
+    services.vision = false;
     services.stt = false;
     services.tts = false;
+    services.diagnostic = "Wi-Fi not connected";
   }
 }
 
@@ -259,7 +264,8 @@ void runConfigPortal(const String& reason) {
   while (configPortal.handle()) {
     display.tick();
     const UiAction action = display.pollAction();
-    if (action == UiAction::BackHome || action == UiAction::Back) {
+    if (!configPortal.restartPending() &&
+        (action == UiAction::BackHome || action == UiAction::Back)) {
       Serial.println("[setup] setup AP closed from touchscreen");
       break;
     }
@@ -320,7 +326,10 @@ bool connectWifi(const bool showProgress) {
 bool refreshGateway(const bool showProgress) {
   if (!clientReady || WiFi.status() != WL_CONNECTED) {
     gatewayReady = false;
-    updateServiceStateFromRuntime();
+    services = UiServiceState{};
+    services.wifi = WiFi.status() == WL_CONNECTED;
+    services.diagnostic = services.wifi ? "Open Setup AP to configure LocalAI"
+                                        : "Wi-Fi not connected";
     return false;
   }
 
@@ -330,44 +339,61 @@ bool refreshGateway(const bool showProgress) {
 
   String error;
   gatewayReady = localAi.healthCheck(error);
+  const GatewayCapabilities& caps = localAi.capabilities();
   services.wifi = true;
-  services.ai = gatewayReady && localAi.capabilities().aiReady;
-  services.stt = gatewayReady && localAi.capabilities().sttReady;
-  services.tts = gatewayReady && localAi.capabilities().ttsReady;
+  services.server = gatewayReady;
+  services.ai = gatewayReady && caps.aiReady;
+  services.vision = gatewayReady && caps.visionReady;
+  services.stt = gatewayReady && caps.sttReady;
+  services.tts = gatewayReady && caps.ttsReady;
   lastGatewayAttempt = millis();
 
   if (!gatewayReady) {
-    Serial.println("[local-ai] health check failed: " + error);
+    services.diagnostic = error.length() ? error : String("Local API check failed");
+    Serial.println("[local-ai] health check failed: " + services.diagnostic);
     return false;
   }
 
-  Serial.printf("[local-ai] ready, default model=%s, STT=%s, TTS=%s\n",
-                localAi.capabilities().aiModel.c_str(),
-                services.stt ? "ready" : "offline",
-                services.tts ? "ready" : "offline");
-  if (!services.stt && localAi.capabilities().voiceError.length() > 0) {
-    Serial.println("[voice] " + localAi.capabilities().voiceError);
+  services.diagnostic = "HTTP " + String(localAi.lastHttpStatus()) + ": API OK";
+  if (!services.ai) services.diagnostic += " | Chat missing";
+  if (!services.vision) services.diagnostic += " | Vision missing";
+  if (!services.stt) services.diagnostic += " | STT missing";
+  if (!services.tts) services.diagnostic += " | TTS missing";
+  if (services.ai && services.vision && services.stt && services.tts) {
+    services.diagnostic += " | Models listed";
   }
+  Serial.println("[local-ai] " + services.diagnostic);
+  if (caps.aiError.length()) Serial.println("[chat] " + caps.aiError);
+  if (caps.visionError.length()) Serial.println("[vision] " + caps.visionError);
+  if (caps.voiceError.length()) Serial.println("[voice] " + caps.voiceError);
   return true;
 }
 
-bool ensureGatewayReady(const bool requireVoice = false) {
+bool ensureGatewayReady(const bool requireVoice = false,
+                        const bool requireVision = false) {
   if (WiFi.status() != WL_CONNECTED && !connectWifi(false)) {
-    showRecoverableError(
-        "Wi-Fi is offline. Hold BOOT for 5 seconds to open Wi-Fi setup.");
+    updateServiceStateFromRuntime();
+    showRecoverableError("Wi-Fi not connected. Open Setup AP to check the network.");
     return false;
   }
-
-  if (!gatewayReady || requireVoice) refreshGateway(false);
-  if (!gatewayReady || !services.ai) {
-    showRecoverableError(
-        "The configured local AI service is offline. Check its LAN address, model names and status, then run Health.");
+  if (!clientReady || !gatewayReady || requireVoice ||
+      (requireVision ? !services.vision : !services.ai) ||
+      millis() - lastGatewayAttempt >= app_config::SERVER_RETRY_INTERVAL_MS) {
+    refreshGateway(false);
+  }
+  if (!gatewayReady) {
+    showRecoverableError(services.diagnostic);
+    return false;
+  }
+  if (requireVision ? !services.vision : !services.ai) {
+    const GatewayCapabilities& caps = localAi.capabilities();
+    const String detail = requireVision ? caps.visionError : caps.aiError;
+    showRecoverableError(detail.length() ? detail : String("Selected model is not ready. Open Setup AP."));
     return false;
   }
   if (requireVoice && !services.stt) {
-    busy = false;
-    display.showVoice(services, includeCameraInVoice, false,
-                      "Configure or start the connected voice service, then reopen Voice.");
+    showRecoverableError("STT model not ready: " + settingsStore.current().sttModel +
+                         ". Check installed models in Setup AP.");
     return false;
   }
   return true;
@@ -431,6 +457,7 @@ bool speakText(const String& text, const bool appendFollowUp,
   String error;
   if (!localAi.synthesize(text, languageCode(), appendFollowUp, audioId, error)) {
     Serial.println("[audio] local TTS unavailable: " + error);
+    services.tts = false;
     return false;
   }
   return playAudioId(audioId, interrupted);
@@ -559,11 +586,14 @@ void runAssistantQuery(const String& imageId, const String& transcript,
   AssistantResponse response;
   String error;
   if (!localAi.ask(imageId, transcript, prompt,
-                   settingsStore.current().aiModel, languageCode(),
+                   imageId.length() && localAi.usesLocalAi()
+                       ? settingsStore.current().visionModel
+                       : settingsStore.current().aiModel, languageCode(),
                    services.tts, response, error)) {
     showRecoverableError(error);
     return;
   }
+  services.tts = localAi.capabilities().ttsReady;
   presentAssistantResponse(response, kind);
 }
 
@@ -644,7 +674,7 @@ void confirmPendingCapture() {
   busy = true;
   previewEnabled = false;
 
-  if (!ensureGatewayReady(false)) {
+  if (!ensureGatewayReady(false, true)) {
     busy = false;
     return;
   }
@@ -777,6 +807,11 @@ void listenForOneUtterance() {
   String transcript;
   if (!localAi.transcribe(audioId, languageCode(), transcript, error)) {
     Serial.println("[voice] transcription rejected: " + error);
+    if (error != "No clear speech was recognized by LocalAI." &&
+        error != "No clear speech was recognized.") {
+      showRecoverableError(error);
+      return;
+    }
     busy = false;
     if (voiceSessionActive && settingsStore.current().continuousConversation) {
       display.showListening(assistantLanguageName(
@@ -890,11 +925,17 @@ bool updateAssistantPreferences(const String& model,
                                 const bool visionAutoApply,
                                 const uint8_t standbyMinutes) {
   String error;
+  const bool modelChanged = model != settingsStore.current().aiModel;
   if (!settingsStore.saveAssistantPreferences(
           model, language, continuousConversation, visionAutoApply,
           standbyMinutes, error)) {
     Serial.println("[settings] assistant preference save failed: " + error);
     return false;
+  }
+  if (modelChanged && settingsStore.hasNetworkConfiguration()) {
+    clientReady = localAi.begin(settingsStore.current(), error);
+    gatewayReady = false;
+    refreshGateway(false);
   }
   return true;
 }
@@ -1170,8 +1211,12 @@ void processUiAction(const UiAction action) {
       break;
     }
     case UiAction::NextModel:
-      cycleModel();
-      display.showAssistantSettings(assistantUiState());
+      if (settingsStore.current().usesLocalAi()) {
+        runConfigPortal("Select installed LocalAI models");
+      } else {
+        cycleModel();
+        display.showAssistantSettings(assistantUiState());
+      }
       break;
     case UiAction::ToggleContinuous: {
       const DeviceSettings current = settingsStore.current();
@@ -1420,8 +1465,8 @@ void setup() {
                         84);
     refreshGateway(false);
     display.showStartup(
-        gatewayReady ? "Configured local services are ready."
-                     : "The camera is ready; configured services are offline.",
+        gatewayReady ? "Local API reachable. Check model status in Settings."
+                     : "Camera ready. See Network + health for the API error.",
         services, 100);
     delay(350);
     showHome();

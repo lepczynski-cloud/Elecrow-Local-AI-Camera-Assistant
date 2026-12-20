@@ -2,7 +2,7 @@
 
 **Local Vision** turns the Elecrow ESP32-S3 AI Camera Module into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.8.0**
+Current release: **v0.8.1**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -161,12 +161,13 @@ Open **Models** in the LocalAI web interface and install:
 
 | Camera function | Example model or alias |
 | --- | --- |
-| Vision and chat | `moondream2-20250414` |
+| Chat | `gemma-4-e2b-it-qat-q4_0` |
+| Vision | `moondream2-20250414` |
 | Speech-to-text | `whisper-1` |
 | Text-to-speech | `pocket-tts` |
 | Pocket TTS voice | `alba` |
 
-`moondream2-20250414`, `whisper-1` and `pocket-tts` are example names from the LocalAI model gallery and documentation. You may select different compatible models. The names entered in the camera portal must match the installed LocalAI model names exactly.
+These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` is a voice name, not a separate model.
 
 Pocket TTS is a lightweight English example. For Polish speech output, install a LocalAI TTS model that supports Polish, then enter that model and its supported voice in the camera portal. Vision and transcription can still work when TTS is not installed.
 
@@ -196,14 +197,14 @@ The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080`
 6. Enter the camera Wi-Fi settings.
 7. Select **LocalAI direct**.
 8. Enter the server private IPv4 address and port `8080`.
-9. Enter the installed vision, STT, TTS and voice names.
-10. Enter the LocalAI API key when one is configured.
-11. Optionally edit the device name, AP name and AP password.
-12. Save. The camera restarts and checks `/readyz` and `/v1/models`.
+9. Enter the optional LocalAI API key (leave it empty if authentication is disabled). Tap **Detect LocalAI / load models** to test the connection from the camera itself and populate the installed model lists. Successful discovery selects LocalAI direct in the form, but does not save anything until you confirm.
+10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Enter a supported TTS voice, such as `alba` for Pocket TTS.
+11. If the camera is not connected to its saved Wi-Fi yet, enter the model IDs manually, save, then reopen Setup AP to discover models. Optionally edit the device name, AP name and AP password.
+12. Select **Save and restart**. On the camera, open **Settings > Network + health > Check services**. The API connection and the four model names are checked independently using `/v1/models`.
 
 The camera and LocalAI host must be able to communicate on the LAN. Guest Wi-Fi and client-isolation modes can prevent device-to-device traffic.
 
-The detailed backend guide is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
+If the display shows `Gateway HTTP 404`, select **LocalAI direct**, discover models, and save. A signed compatibility gateway is never silently switched to unsigned HTTP. HTTP 200 on `/v1/models` means the API responded; a missing model is reported separately. Listed models can still fail when loaded or called. The detailed backend guide, including direct API tests, is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
 
 ## Interface and gestures
 
@@ -231,8 +232,7 @@ LocalAI direct is the easiest example, but it is not mandatory.
 
 You can use another local service that implements these routes:
 
-- `GET /readyz`
-- `GET /v1/models`
+- `GET /v1/models` (required for discovery and the API check)
 - `POST /v1/chat/completions`
 - `POST /v1/audio/transcriptions`
 - `POST /v1/audio/speech`

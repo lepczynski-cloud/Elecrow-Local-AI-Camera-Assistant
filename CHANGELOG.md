@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+- Use `/v1/models` to check the direct API; do not require `/readyz` or a particular model to declare the server reachable.
+- Separate chat, vision, STT and TTS model status and report real endpoint errors. Explain gateway HTTP 404 rather than silently switching a signed connection to unsigned HTTP.
+- Discover installed models from Setup AP, with manual entry still available. Keep existing settings and migrate the old combined model to both roles.
+- Use separate chat and image models, shorter generation limits, and more explicit voice-service errors.
+- No changes to the flash partition layout, hardware pins or dependency versions.
+
 ## 0.8.0
 
 - clarified the website hero so the project is immediately presented as a local AI camera with a built-in voice and vision assistant;

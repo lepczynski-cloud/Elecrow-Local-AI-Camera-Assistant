@@ -4,9 +4,12 @@
 
 struct UiServiceState {
   bool wifi = false;
+  bool server = false;
   bool ai = false;
+  bool vision = false;
   bool stt = false;
   bool tts = false;
+  String diagnostic;
 };
 
 struct UiControlState {
@@ -20,6 +23,7 @@ struct UiControlState {
 struct UiAssistantState {
   String model;
   String language;
+  bool directBackend = true;
   bool continuousConversation = true;
   bool visionAutoApply = true;
   uint8_t standbyMinutes = 2;

@@ -4,13 +4,13 @@ The interface is designed around four main pages. The active page is highlighted
 
 ## Home
 
-Home shows the configured device name and the current Wi-Fi, AI, speech-to-text and text-to-speech status.
+Home shows the configured device name and Wi-Fi, chat and speech-to-text indicators. All service indicators are available in Network + health.
 
 Buttons:
 
 - **Setup AP**: opens the temporary configuration network for five minutes.
 - **Camera**: opens the live camera preview.
-- **Voice**: starts the voice assistant page when speech-to-text is available.
+- **Voice**: opens the voice assistant page and checks the configured services.
 - **Controls**: opens brightness, volume and light controls.
 - **Settings**: opens assistant, behavior and network settings.
 
@@ -57,18 +57,18 @@ Each value is saved when leaving the current mode or returning Home.
 ### Assistant
 
 - Conversation language
-- Vision/chat model
+- Models (Setup AP): opens the setup portal for chat, vision, STT and TTS model selection in direct mode
 - Continuous conversation
 - Automatic confirmation delay for a voice-requested frame
 - Standby timeout
 
-Server-side STT, TTS and voice model names are configured in the temporary web portal.
+The temporary web portal includes **Detect LocalAI / load models** and separate chat, vision, STT, TTS and voice fields. The compatibility gateway retains the older model selector.
 
 ### Network and health
 
 - Camera LAN address
 - Configured LocalAI or compatibility gateway address
-- Health check
+- **Check services**: Wi-Fi, API, Chat, Vision, STT and TTS are shown separately. For direct mode, model OK means the ID appears in the server model list; it does not prove inference or modality. The last HTTP status or specific connection error appears below the indicators.
 - Setup AP shortcut
 
 ## Setup AP screen

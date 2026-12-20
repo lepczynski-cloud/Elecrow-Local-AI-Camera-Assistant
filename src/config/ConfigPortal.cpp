@@ -1,5 +1,7 @@
 #include "ConfigPortal.h"
 
+#include "net/LocalAiClient.h"
+
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -139,6 +141,7 @@ void ConfigPortal::registerRoutes() {
   server_.on("/password", HTTP_POST, [this]() { handlePasswordChange(); });
   server_.on("/settings", HTTP_GET, [this]() { handleSettingsPage(); });
   server_.on("/save", HTTP_POST, [this]() { handleSave(); });
+  server_.on("/discover-models", HTTP_POST, [this]() { handleDiscoverModels(); });
   server_.on("/reset", HTTP_POST, [this]() { handleReset(); });
   server_.on("/logout", HTTP_POST, [this]() { handleLogout(); });
 
@@ -201,6 +204,68 @@ void ConfigPortal::handleSettingsPage() {
   sendHtml(200, renderSettings());
 }
 
+void ConfigPortal::handleDiscoverModels() {
+  auto reply = [this](const int status, const String& message) {
+    JsonDocument document;
+    document["error"] = message;
+    String body;
+    serializeJson(document, body);
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(status, "application/json", body);
+  };
+  if (!isAuthenticated() || !validCsrf()) {
+    reply(403, "Log in again before checking models.");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    reply(409, "Save Wi-Fi settings first, then reopen Setup AP after the camera connects.");
+    return;
+  }
+  const DeviceSettings& saved = settingsStore_.current();
+  DeviceSettings candidate = saved;
+  IPAddress target;
+  uint16_t port = 0;
+  if (!target.fromString(server_.arg("server_ip")) ||
+      !DeviceSettingsStore::isPrivateIpv4(target) ||
+      target == apAddress_ || target == WiFi.localIP() ||
+      !parsePort(server_.arg("server_port"), port)) {
+    reply(400, "Enter the LocalAI host private IPv4 address and port, not the camera address.");
+    return;
+  }
+  candidate.backend = AiBackend::LocalAi;
+  candidate.useTls = false;
+  candidate.gatewayIp = target;
+  candidate.gatewayPort = port;
+  candidate.localAiApiKey = "";
+  if (!server_.hasArg("clear_api_key")) {
+    const String submitted = server_.arg("api_key");
+    if (submitted.length()) {
+      candidate.localAiApiKey = submitted;
+    } else if (saved.usesLocalAi() && saved.gatewayIp == target && saved.gatewayPort == port) {
+      candidate.localAiApiKey = saved.localAiApiKey;
+    }
+  }
+  LocalAiClient probe;
+  String error;
+  JsonDocument models;
+  if (!probe.begin(candidate, error) || !probe.discoverModels(models, error)) {
+    reply(502, error.length() ? error : String("Local API discovery failed."));
+    return;
+  }
+  JsonDocument response;
+  response["status"] = probe.lastHttpStatus();
+  JsonArray ids = response["models"].to<JsonArray>();
+  for (JsonVariant item : models["data"].as<JsonArray>()) {
+    const String id = String(item["id"] | "");
+    if (DeviceSettingsStore::isAllowedModel(id)) ids.add(id);
+    if (ids.size() >= 128) break;
+  }
+  String body;
+  serializeJson(response, body);
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.send(200, "application/json", body);
+}
+
 void ConfigPortal::handleSave() {
   if (!requireAuthenticated()) return;
   if (!validCsrf()) {
@@ -244,6 +309,11 @@ void ConfigPortal::handleSave() {
   }
 
   if (candidate.backend == AiBackend::LocalAi) {
+    if (candidate.gatewayIp != settingsStore_.current().gatewayIp ||
+        candidate.gatewayPort != settingsStore_.current().gatewayPort ||
+        !settingsStore_.current().usesLocalAi()) {
+      candidate.localAiApiKey = "";
+    }
     candidate.useTls = false;
     candidate.tlsServerName = "";
     candidate.serverCaPem = "";
@@ -274,6 +344,8 @@ void ConfigPortal::handleSave() {
 
   candidate.aiModel = server_.arg("ai_model");
   candidate.aiModel.trim();
+  candidate.visionModel = server_.arg("vision_model");
+  candidate.visionModel.trim();
   candidate.sttModel = server_.arg("stt_model");
   candidate.sttModel.trim();
   candidate.ttsModel = server_.arg("tts_model");
@@ -400,7 +472,8 @@ void ConfigPortal::sendHtml(const int statusCode, const String& html) {
   server_.sendHeader("X-Frame-Options", "DENY");
   server_.sendHeader(
       "Content-Security-Policy",
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+      String("default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; script-src 'nonce-") +
+          csrfToken_ + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   server_.send(statusCode, "text/html; charset=utf-8", html);
 }
 
@@ -498,27 +571,23 @@ String ConfigPortal::renderSettings(const String& notice) const {
           String(settings.gatewayPort) + "'>";
   body += F("<p class='muted'>Use the computer or server LAN address, not <code>127.0.0.1</code>. The official LocalAI container normally listens on port <code>8080</code>.</p>");
 
-  body += F("<h2>LocalAI models</h2><p class='muted'>These names must exactly match installed models shown by LocalAI. They are ignored by a compatibility gateway only when that gateway chooses its own services.</p>");
-  body += F("<label for='ai_model'>Vision/chat model</label>");
-  body += "<input id='ai_model' name='ai_model' maxlength='96' list='model_presets' required value='" +
-          htmlEscape(settings.aiModel) + "'>";
-  body += F("<datalist id='model_presets'>");
-  for (uint8_t index = 0; index < DeviceSettingsStore::allowedModelCount(); ++index) {
-    const String model = DeviceSettingsStore::allowedModelAt(index);
-    body += "<option value='" + htmlEscape(model) + "'>";
-  }
-  body += F("</datalist>");
-  body += F("<div class='grid'><div><label for='stt_model'>Speech-to-text model</label>");
-  body += "<input id='stt_model' name='stt_model' maxlength='96' required value='" +
-          htmlEscape(settings.sttModel) + "'></div>";
-  body += F("<div><label for='tts_model'>Text-to-speech model</label>");
-  body += "<input id='tts_model' name='tts_model' maxlength='96' required value='" +
-          htmlEscape(settings.ttsModel) + "'></div></div>";
+  body += F("<h2>LocalAI models</h2><p class='muted'>Choose the installed model for each role. A small vision model is not necessarily a good general assistant. Model discovery reads the configured server from the camera itself. No changes are saved until you select Save and restart.</p>");
+  body += F("<label for='api_key'>LocalAI API key (optional)</label><input id='api_key' name='api_key' type='password' maxlength='256' placeholder='Blank keeps the saved key for the same server'>");
+  body += F("<label class='check'><input id='clear_api_key' type='checkbox' name='clear_api_key' value='1'>Remove the saved LocalAI API key</label>");
+  body += F("<div class='actions'><button type='button' id='discover_models'>Detect LocalAI / load models</button></div><p id='discovery_status' role='status' class='muted'>If Wi-Fi is not yet connected, save and reopen Setup AP. You can also enter model IDs manually.</p>");
+  auto modelField = [&](const char* name, const char* label, const String& value) {
+    body += "<label for='" + String(name) + "'>" + label + "</label>";
+    body += "<input id='" + String(name) + "' name='" + name + "' maxlength='96' required value='" + htmlEscape(value) + "'>";
+    body += "<select hidden id='" + String(name) + "_pick' aria-label='Select installed model'></select>";
+  };
+  modelField("ai_model", "Chat model", settings.aiModel);
+  modelField("vision_model", "Vision model", settings.visionModel);
+  modelField("stt_model", "Speech-to-text model", settings.sttModel);
+  modelField("tts_model", "Text-to-speech model", settings.ttsModel);
+  body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT and Pocket TTS for English speech.</p>");
   body += F("<label for='tts_voice'>TTS voice</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
           htmlEscape(settings.ttsVoice) + "'>";
-  body += F("<label for='api_key'>New LocalAI API key</label><input id='api_key' name='api_key' type='password' maxlength='256' placeholder='Optional; leave blank to keep the saved key'>");
-  body += String("<label class='check'><input type='checkbox' name='clear_api_key' value='1'>Remove the saved LocalAI API key</label>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");
@@ -582,6 +651,56 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += "<input type='hidden' name='csrf' value='" + htmlEscape(csrfToken_) + "'>";
   body += F("<button class='danger' type='submit'>Erase device configuration</button></form>");
   body += F("<p class='muted'>Normal firmware updates do not erase these settings. Saving or resetting restarts the camera.</p>");
+  body += "<script nonce='" + htmlEscape(csrfToken_) + "'>";
+  body += F(R"JS(
+(() => {
+  const el = id => document.getElementById(id);
+  const fields = ['ai_model','vision_model','stt_model','tts_model'];
+  const button = el('discover_models');
+  const status = el('discovery_status');
+  const hideLists = () => fields.forEach(id => { el(id + '_pick').hidden = true; });
+  fields.forEach(id => {
+    const pick = el(id + '_pick');
+    pick.addEventListener('change', () => { if (pick.value) el(id).value = pick.value; });
+  });
+  ['server_ip','server_port','api_key','clear_api_key','backend'].forEach(id => {
+    el(id).addEventListener('change', hideLists);
+  });
+  button.addEventListener('click', async () => {
+    hideLists();
+    button.disabled = true;
+    status.textContent = 'Checking the server from the camera...';
+    try {
+      const params = new URLSearchParams();
+      const ip = el('server_ip').value, port = el('server_port').value;
+      params.set('csrf', document.querySelector('input[name=csrf]').value);
+      params.set('server_ip', ip);
+      params.set('server_port', port);
+      params.set('api_key', el('api_key').value);
+      if (el('clear_api_key').checked) params.set('clear_api_key','1');
+      const response = await fetch('/discover-models', {method:'POST', body:params, cache:'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+      if (ip !== el('server_ip').value || port !== el('server_port').value) throw new Error('Address changed; check again.');
+      if (!Array.isArray(result.models)) throw new Error('Invalid model list');
+      el('backend').value = 'localai';
+      fields.forEach(id => {
+        const pick = el(id + '_pick');
+        pick.replaceChildren(new Option('Choose an installed model...', ''));
+        result.models.forEach(name => pick.add(new Option(name, name)));
+        if (result.models.includes(el(id).value)) pick.value = el(id).value;
+        pick.hidden = !result.models.length;
+      });
+      const missing = fields.filter(id => !result.models.includes(el(id).value));
+      status.textContent = 'HTTP ' + result.status + ': compatible API detected. ' + result.models.length + ' model(s) listed. ' +
+        (missing.length ? 'Check the fields whose values are not listed. ' : 'All configured names are listed. ') + 'Save to use LocalAI direct.';
+    } catch (error) {
+      status.textContent = error.message || 'Discovery failed.';
+    } finally { button.disabled = false; }
+  });
+})();
+)JS");
+  body += F("</script>");
   return pageShell("Local Vision setup", body);
 }
 

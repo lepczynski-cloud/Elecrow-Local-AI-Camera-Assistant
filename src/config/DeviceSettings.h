@@ -63,7 +63,8 @@ struct DeviceSettings {
   uint8_t rgbPreset = 0;
   uint8_t rgbLastPreset = 1;
 
-  String aiModel = "moondream2-20250414";
+  String aiModel = "moondream2-20250414";  // General text chat
+  String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
   String ttsModel = "pocket-tts";
   String ttsVoice = "alba";

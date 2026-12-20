@@ -50,14 +50,17 @@ A small starting configuration is:
 
 | Camera setting | Example LocalAI model | Purpose |
 | --- | --- | --- |
-| Vision and chat model | `moondream2-20250414` | General questions and questions about a camera frame |
+| Chat model | `gemma-4-e2b-it-qat-q4_0` | General questions without an image |
+| Vision model | `moondream2-20250414` | Questions about a confirmed camera frame |
 | Speech-to-text model | `whisper-1` | Voice transcription |
 | Text-to-speech model | `pocket-tts` | Spoken answers |
 | TTS voice | `alba` | Built-in Pocket TTS voice |
 
 The model identifiers entered in the camera portal must exactly match the identifiers installed in LocalAI.
 
-`moondream2-20250414` is a compact example intended to make first setup easier. A larger vision model may answer more accurately, but it can require substantially more RAM, VRAM and processing time.
+`moondream2-20250414` is a compact vision model. Use a dedicated chat model for general questions. The Gemma example above is also documented in the official LocalAI quickstart; choose the quantization that fits your hardware. One multimodal model can fill both roles if it supports text and images. Existing v0.8.0 settings retain the previous model for both roles after updating.
+
+The LocalAI browser chat page may enable agent tools or MCP by default. Their schemas consume context, especially with a small 2K-token vision model. The camera uses direct `/v1/chat/completions` requests with no agent tools. A context error in the browser chat therefore does not automatically mean the camera API is broken. Use a larger-context chat model or turn off tools in the browser chat; do not increase the configured context beyond what a model supports.
 
 Pocket TTS loads an English model by default. Current LocalAI documentation lists several languages for Pocket TTS, but Polish is not among the documented options. For Polish speech output, install another LocalAI TTS model that supports Polish and enter that model and voice in the camera portal. Text answers and Polish speech recognition can still be used independently of spoken output.
 
@@ -83,10 +86,10 @@ Do not expose LocalAI port `8080` directly to the internet. This firmware is int
 6. Select **LocalAI direct**.
 7. Enter the private IPv4 address of the computer running LocalAI. Do not use `127.0.0.1` or `localhost`, because those values would point back to the camera itself.
 8. Leave the port at `8080`, unless the container was published on a different port.
-9. Enter the exact vision, STT, TTS and voice names.
-10. Enter the LocalAI API key only when one is configured on the server.
-11. Optionally edit the device name and the setup AP name.
-12. Save. The camera restarts and checks the LocalAI service.
+9. Enter the API key only when one is configured on the server. Blank keeps a saved key for the same direct endpoint; changing the address or port requires entering the key again. Select **Remove the saved LocalAI API key** to clear it.
+10. Tap **Detect LocalAI / load models**. This request is made by the camera over its saved Wi-Fi connection, not by the browser or a remote service. On success, the form selects LocalAI direct and displays the installed model IDs for each role. Choose models by their capabilities; the list does not prove that inference or a particular modality works.
+11. If Wi-Fi is not yet connected, enter the exact IDs manually, save and reopen the portal after connecting. Choose the supported voice name and optionally edit the device name and AP name.
+12. Select **Save and restart**. Open **Settings > Network + health > Check services** to check Wi-Fi, API, Chat, Vision, STT and TTS independently. Normal updates preserve these settings.
 
 The camera and the LocalAI host must be able to reach each other. Guest Wi-Fi and client-isolation settings often block communication between devices even when both devices have internet access.
 
@@ -96,8 +99,7 @@ The setup AP closes automatically after five minutes. Swipe upward on the camera
 
 Direct LocalAI mode uses these LocalAI/OpenAI-compatible routes:
 
-- `GET /readyz`
-- `GET /v1/models`
+- `GET /v1/models` (model discovery and connection check)
 - `POST /v1/chat/completions`
 - `POST /v1/audio/transcriptions`
 - `POST /v1/audio/speech`
@@ -111,8 +113,9 @@ LocalAI is not mandatory. A server already running on the LAN can be used when i
 - `/v1/chat/completions`, including image input for visual questions;
 - `/v1/audio/transcriptions` for recorded questions;
 - `/v1/audio/speech` returning WAV audio for spoken answers;
-- `/v1/models` for model discovery;
-- `/readyz` or an equivalent healthy response expected by the selected mode.
+- `/v1/models` returning an OpenAI-style `data` array of model IDs for discovery and connection checks.
+
+`/readyz` is an optional manual LocalAI diagnostic; the camera no longer requires it.
 
 Enter its private IPv4 address, port, model names and optional Bearer key in the portal.
 
@@ -131,11 +134,34 @@ Persistent volumes retain models and LocalAI data. Review LocalAI release notes 
 
 ## 8. Troubleshooting
 
-- **AI offline**: open `http://SERVER_IP:8080/readyz` from another computer on the same LAN.
-- **Model not found**: compare the names in the camera portal with `GET /v1/models` or the LocalAI Models page.
-- **401 Unauthorized**: enter the same API key in both LocalAI and the camera portal.
+- **Gateway HTTP 404**: the legacy compatibility mode is selected, but LocalAI does not implement that signed gateway health route. Open Setup AP, select LocalAI direct (or use Detect LocalAI / load models), then save. The camera does not downgrade signed/TLS gateway connections automatically.
+- **API connection failed**: open `http://SERVER_IP:8080/v1/models` from another LAN device. Then run discovery in Setup AP to verify the route from the camera itself. Check the camera LAN IP and the actual server IP, including their subnets. If discovery fails, read the reported HTTP status or network error.
+- **HTTP 200 / model missing**: the API is accessible, but the specified identifier is absent. Choose an installed model from the discovery list. Model status means listed, not that the backend is loaded or capable of the requested task.
+- **401/403**: use the API key configured in LocalAI, or clear a stale saved key when authentication is disabled.
 - **Camera works but voice does not**: verify that both STT and TTS models are installed. Vision and text questions do not require TTS.
 - **No Polish spoken answer**: use a TTS model with documented Polish support instead of the default Pocket TTS example.
 - **No network route**: disable client isolation for the relevant private network, or place both devices on a LAN where local clients may communicate.
-- **Slow response**: use a smaller quantized model, select a supported GPU image, or shorten the expected answer.
+- **Slow response or read timeout**: the camera allows up to 60 seconds of HTTP read inactivity for inference; a cold model may take longer. Warm up each model with one request from LocalAI first, use a smaller quantized model or a supported GPU image and verify GPU access. Direct chat requests are limited to 160 generated tokens; vision requests to 96. A successful response with `finish_reason: length` reached its requested token limit.
+- **Context window too small in the LocalAI web chat**: disable unnecessary agent tools/MCP or select a suitable text chat model. The camera uses the simpler API, not the agent chat session.
+- **Speech errors**: check the returned endpoint and status. If TTS fails, text output can still work. `alba` is a Pocket TTS voice, not another model to install.
 - **Setup AP still visible**: wait up to five minutes, swipe upward on the device, or restart the camera.
+
+### Direct API checks (optional)
+
+Use the same installed model IDs as the camera. Replace the example address with the actual LAN address; add an Authorization header only when LocalAI requires a key.
+
+```bash
+curl -i http://SERVER_IP:8080/v1/models
+curl -i http://SERVER_IP:8080/readyz
+curl http://SERVER_IP:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"gemma-4-e2b-it-qat-q4_0","messages":[{"role":"user","content":"Say hello in one sentence."}],"max_tokens":80,"stream":false}'
+curl http://SERVER_IP:8080/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"pocket-tts","voice":"alba","input":"Hello from Local Vision.","response_format":"wav"}' \
+  -o speech.wav
+```
+
+A successful chat reply confirms that the selected model accepts text inference. It does not confirm vision, STT or TTS support. Check `docker compose logs -f --tail=50` while pressing Check services or using the assistant; the direct API check sends `GET /v1/models`, not `/api/v1/health`.
+
+Official documentation: [chat API](https://localai.io/docs/models/capabilities/text/), [vision](https://localai.io/docs/models/capabilities/vision/), [audio](https://localai.io/docs/models/capabilities/audio/), [agent chats](https://localai.io/docs/features/chats/).

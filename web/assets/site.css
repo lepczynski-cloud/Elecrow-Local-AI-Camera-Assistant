@@ -140,10 +140,10 @@ esp-web-install-button { display: block; }
 .image-list dt { font-size: .82rem; font-weight: 800; }
 .image-list dd { margin: 0; }
 .model-card { margin-top: 0; }
-.model-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
+.model-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
 .model-list div { display: grid; gap: 7px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(7, 19, 31, .65); }
 .model-list strong { font-size: .8rem; }
-.model-list code { width: fit-content; }
+.model-list code { width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 .simple-steps { margin: 18px 0; padding-left: 1.35rem; }
 .simple-steps li { margin-bottom: 8px; }
 .small-note { font-size: .9rem; }

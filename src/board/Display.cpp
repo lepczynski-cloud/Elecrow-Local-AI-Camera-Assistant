@@ -262,7 +262,7 @@ void Display::showCamera(const bool previewActive,
     gfx.setCursor(14, 153);
     gfx.print(displaySafe(hint).substring(0, 35));
   }
-  drawButton(8, 178, 108, 58, "Analyze", ICON_AI, services.ai, false);
+  drawButton(8, 178, 108, 58, "Analyze", ICON_AI, services.vision, false);
   drawButton(124, 178, 108, 58, previewActive ? "Pause" : "Live",
              previewActive ? ICON_PAUSE : ICON_PLAY, true, previewActive);
   drawMainNavigation(UiScreen::Camera);
@@ -276,8 +276,11 @@ void Display::showVoice(const UiServiceState& services, const bool includeCamera
   conversationActive_ = conversationActive;
   drawBackground();
   drawHeader("VOICE ASSISTANT",
-             services.stt ? "Connected speech service is ready"
-                          : "Configured voice service is offline",
+             !services.server ? "Check the local API connection"
+             : !services.ai ? "Chat model missing"
+             : !services.stt ? "STT model missing"
+             : !services.tts ? "Voice ready (text answers only)"
+                             : "Voice models listed",
              true);
   drawServiceStrip(services, 51);
 
@@ -471,8 +474,9 @@ void Display::showAssistantSettings(const UiAssistantState& assistant) {
   drawHeader("ASSISTANT", "Large settings: language and model", true);
   drawButton(10, 54, 220, 78, "Language", ICON_LANGUAGE, true, false,
              assistant.language);
-  drawButton(10, 141, 220, 78, "AI model", ICON_MODEL, true, false,
-             assistant.model);
+  drawButton(10, 141, 220, 78,
+             assistant.directBackend ? "Models (Setup AP)" : "AI model",
+             ICON_MODEL, true, false, assistant.model);
   drawButton(10, 228, 220, 48, "Conversation behavior", ICON_NEXT, true,
              false, "Listening, camera and standby");
 }
@@ -500,24 +504,30 @@ void Display::showNetworkSettings(const String& localIp, const String& gateway,
   screen_ = UiScreen::NetworkSettings;
   services_ = services;
   drawBackground();
-  drawHeader("NETWORK", "Local AI and Wi-Fi", true);
-  drawCard(10, 50, 220, 89, kSurface, kBorder);
-  gfx.setTextColor(kMuted, kSurface);
-  gfx.setCursor(20, 60);
-  gfx.print("CAMERA IP");
+  drawHeader("NETWORK", "Local API and model status", true);
+  drawCard(10, 50, 220, 143, kSurface, kBorder);
+  gfx.setFont(&fonts::Font0);
+  gfx.setTextSize(1);
   gfx.setTextColor(kText, kSurface);
-  gfx.setCursor(20, 76);
-  gfx.print(displaySafe(localIp).substring(0, 30));
-  gfx.setTextColor(kMuted, kSurface);
-  gfx.setCursor(20, 101);
-  gfx.print("AI SERVER");
-  gfx.setTextColor(kText, kSurface);
-  gfx.setCursor(20, 117);
-  gfx.print(displaySafe(gateway).substring(0, 30));
-  drawButton(10, 150, 220, 55, "Check services", ICON_REFRESH, true, false,
-             services.ai ? "AI ready" : "Run diagnostics");
-  drawButton(10, 214, 220, 55, "Wi-Fi setup", ICON_PORTAL, true, false,
-             "Opens a temporary local AP");
+  gfx.setCursor(17, 58);
+  gfx.print("Camera: " + displaySafe(localIp));
+  gfx.setCursor(17, 72);
+  gfx.print(displaySafe(gateway).substring(0, 34));
+  auto status = [&](const char* label, bool ready, int x, int y) {
+    gfx.setTextColor(ready ? kGreen : kMuted, kSurface);
+    gfx.setCursor(x, y);
+    gfx.print(String(label) + (ready ? " OK" : " --"));
+  };
+  status("WiFi", services.wifi, 17, 90);
+  status("API", services.server, 125, 90);
+  status("Chat", services.ai, 17, 104);
+  status("Vision", services.vision, 125, 104);
+  status("STT", services.stt, 17, 118);
+  status("TTS", services.tts, 125, 118);
+  drawWrapped(services.diagnostic.length() ? services.diagnostic : String("Tap Check services"),
+              17, 136, 205, 50, kText, 1, kSurface);
+  drawButton(10, 200, 220, 35, "Check services", ICON_REFRESH, true, false);
+  drawButton(10, 242, 220, 35, "Wi-Fi setup", ICON_PORTAL, true, false);
 }
 
 void Display::showCaptureConfirmation(const UiServiceState& services,
@@ -544,7 +554,7 @@ void Display::showCaptureConfirmation(const UiServiceState& services,
   }
   updateCaptureCountdown(secondsRemaining, autoApply);
   drawButton(8, 224, 108, 53, "Retake", ICON_REFRESH, true, false);
-  drawButton(124, 224, 108, 53, "Analyze", ICON_CHECK, services.ai, true);
+  drawButton(124, 224, 108, 53, "Analyze", ICON_CHECK, services.vision, true);
 }
 
 void Display::updateCaptureCountdown(const uint8_t secondsRemaining,
@@ -1257,8 +1267,8 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 10, 190, 220, 78)) return UiAction::CycleStandby;
       break;
     case UiScreen::NetworkSettings:
-      if (inside(x, y, 10, 150, 220, 55)) return UiAction::RefreshHealth;
-      if (inside(x, y, 10, 214, 220, 55)) return UiAction::OpenPortal;
+      if (inside(x, y, 10, 200, 220, 35)) return UiAction::RefreshHealth;
+      if (inside(x, y, 10, 242, 220, 35)) return UiAction::OpenPortal;
       break;
     case UiScreen::Portal:
       break;

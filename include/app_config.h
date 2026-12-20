@@ -12,6 +12,7 @@ inline constexpr char FIRMWARE_VERSION[] = LOCAL_VISION_VERSION;
 
 inline constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 30000;
 inline constexpr uint16_t SERVER_REQUEST_TIMEOUT_MS = 60000;
+inline constexpr uint16_t SERVER_HEALTH_TIMEOUT_MS = 8000;
 inline constexpr uint32_t SERVER_CONNECT_TIMEOUT_MS = 3500;
 inline constexpr uint32_t SERVER_RETRY_INTERVAL_MS = 15000;
 inline constexpr uint32_t BUTTON_DEBOUNCE_MS = 55;
