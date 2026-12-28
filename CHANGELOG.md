@@ -1,85 +1,152 @@
 # Changelog
 
-## 0.8.1
+All notable project changes are documented here.
 
-- Use `/v1/models` to check the direct API; do not require `/readyz` or a particular model to declare the server reachable.
-- Separate chat, vision, STT and TTS model status and report real endpoint errors. Explain gateway HTTP 404 rather than silently switching a signed connection to unsigned HTTP.
-- Discover installed models from Setup AP, with manual entry still available. Keep existing settings and migrate the old combined model to both roles.
-- Use separate chat and image models, shorter generation limits, and more explicit voice-service errors.
-- No changes to the flash partition layout, hardware pins or dependency versions.
+## 0.6.0 - Shared LocalAI Docker backend
 
-## 0.8.0
+### Changed
 
-- clarified the website hero so the project is immediately presented as a local AI camera with a built-in voice and vision assistant;
-- reduced the oversized top heading and refocused the page on firmware updates, setup, LocalAI connection and the creator's other projects;
-- added direct support for the official LocalAI API for general chat, image understanding, speech transcription and spoken responses;
-- documented the official Docker Compose quick start and official CPU, NVIDIA, AMD, Intel and Vulkan container images without bundling server code;
-- retained the signed compatibility gateway for existing installations and documented how another compatible LAN server can be used;
-- added editable device name and setup AP SSID;
-- kept `admin / admin` as a permitted default without password length or complexity enforcement;
-- stopped the setup AP from opening automatically on first boot;
-- added upward-swipe exit from the AP screen and retained the five-minute automatic AP timeout;
-- documented Home, Camera, Voice, Controls, Settings and Setup AP pages together with all supported gestures;
-- preserved NVS settings during normal firmware updates and kept clean installation as the explicit reset path.
+- Replaced direct Ollama and custom Voice-server calls with one OpenAI-compatible LocalAI API.
+- Added direct `/v1/models`, `/v1/chat/completions`, `/v1/audio/transcriptions` and `/v1/audio/speech` support.
+- Added one LocalAI host and port, an optional API key, separate chat/STT/TTS model IDs and a TTS voice.
+- Added four settings tabs: Wi-Fi, Server, Models and Voice.
+- Added bounded `/v1/models` parsing and bounded TTS WAV buffering so chunked LocalAI audio responses are handled safely.
+- Standardized example model IDs with the Elecrow Local AI Camera Assistant so both projects can share one backend.
+- Documented official LocalAI Docker Compose, CPU/GPU images, persistent data, authentication and multi-device capacity.
+- Documented that the default Pocket TTS example is English and that Polish spoken replies require a Polish-capable LocalAI TTS model.
+- Clarified that this repository targets the 800 x 480 ESP32-S3 product and is not compatible with the 1024 x 600 ESP32-P4 product.
 
-## 0.7.3
+### Removed
 
-- Fixed ESP32 compiler type deduction in LovyanGFX text centering by specifying `int32_t` explicitly for both `std::max` calls.
-- Made text length comparisons explicitly use `size_t` in the voice command parser for portability across Arduino and desktop toolchains.
-- Kept the same dependencies, hardware settings, partition layout, setup portal and update mechanism.
+- Removed the custom Python, faster-whisper and Piper companion server.
+- Removed manual Voice launchers, private virtual-environment setup, downloaded-model folders and Voice release ZIP.
+- Removed the manual Ollama installation workflow from the primary documentation.
 
-## 0.7.2
+### Migration
 
-- changed PlatformIO library discovery from `deep+` to `deep`, avoiding the Arduino-ESP32 3.x `Network.h` dependency-resolution failure;
-- removed stale project build output before each firmware build so a previous dependency graph cannot be reused;
-- corrected the HTTP response timeout to a valid 16-bit value accepted by the ESP32 `HTTPClient` API;
-- retained the same hardware configuration, touch mapping, AP behavior, partition layout and user settings format.
+- Preserves Wi-Fi, host, language and TTS toggle during a compatible app-only update.
+- Uses new LocalAI defaults for port and model IDs. The old Ollama model tag is not migrated automatically.
 
-## 0.7.1
+## 0.5.9 - Text editing and updated photos
 
-- Fixed version-header generation when PlatformIO executes the pre-build script through SCons without defining `__file__`.
-- Retained direct Python execution for the website build. No firmware settings, hardware logic, dependency versions or partition layout changes.
+- Added a visible insertion cursor, touch positioning, navigation arrows and horizontal scrolling.
+- Updated device photos and simplified documentation.
+- Updated selected runtime dependencies and removed default example server address from public firmware.
+- Preserved the display and audio hardware configuration.
 
-## 0.7.0
+## 0.5.8 - Web installer
 
-### Repository and website
+- Added a minimalist responsive project site, authentic photos and related-project links.
+- Added factory/update manifests, binary downloads, Voice companion ZIP and SHA-256 validation.
+- Retained original hardware/renderer and updated the application version.
+- Raised Voice dependency security floors, added bounded request and WAV validation, moved startup to lifespan, disabled diagnostic WAV saving by default and stopped logging transcript contents.
+- Added browser installation documentation.
 
-- narrowed the repository to the camera firmware, browser update page and connection documentation;
-- kept external AI and optional voice services independent from the device package;
-- refocused the static page on firmware updates, setup instructions, other projects, the blog and YouTube;
-- kept a single device firmware build and a small website export step.
+## 0.5.7 - Reliable Windows Voice launcher
 
-### Device setup
+### Fixed
 
-- added a visible **Setup AP** action to the Home screen;
-- changed the setup AP to be off during normal operation;
-- added automatic AP shutdown after five minutes;
-- kept automatic AP startup only for an unconfigured device;
-- documented the default AP password `localvision`;
-- added administrator login with default credentials `admin / admin`;
-- required a password change after the first default login;
-- accepted any non-empty administrator password other than the documented default, without minimum-length or complexity rules;
-- preserved the option to open setup by holding BOOT for five seconds.
+- Fixed the launcher failure caused by `pip uninstall -y av` when PyAV was already absent.
+- Removed the unnecessary uninstall command that emitted `WARNING: Skipping av as it is not installed.` on stderr.
+- Prevented Windows PowerShell 5.1 from promoting harmless stderr output from successful Python tools to a terminating `NativeCommandError`.
+- Added checked native-command wrappers that use the real process exit code for Python, pip, model-download, and environment-creation steps.
+- Allowed a partially prepared 0.5.6 private environment to migrate in place instead of deleting and downloading all packages again.
+- Delayed the environment-schema marker until the runtime verifier has passed.
+- Kept Uvicorn logs from being misclassified as PowerShell failures while preserving its actual exit code.
 
-### Firmware updates
+### Changed
 
-- added a normal browser update manifest that writes boot components and the application separately without touching the NVS partition;
-- retained an explicit installer erase choice for users who intentionally want a clean reset;
-- kept a separate merged factory image for new devices and recovery;
-- synchronized the camera and release version through the repository `VERSION` file.
-- reserved `0xE000` to `0xFFFF` for OTA boot data so the browser update image does not overlap another data partition.
-- generated browser-installable boot images with a DIO boot header, as required for a prebuilt image that cannot be patched during browser flashing.
+- Updated firmware and Voice service version to 0.5.7.
+- Updated the English README, Voice guide, server guide, release notes, and third-party notice.
+- Kept fresh Voice environments PyAV-free by installing faster-whisper with `--no-deps`.
+- Clarified that a legacy PyAV installation can remain on disk because the PCM compatibility layer shadows it before faster-whisper imports and never loads its native DLLs.
 
-### Touch and navigation
+### Preserved
 
-- aligned touch geometry with the 240 x 284 display;
-- removed the obsolete vertical coordinate offset;
-- dispatched taps after finger release;
-- separated brightness, volume, white LED and RGB hit areas;
-- added left and right swipes between Camera, Voice, Controls and Settings;
-- added swipe up to save changes and return Home;
-- highlighted the active bottom navigation icon.
+- Stable, non-flickering renderer from 0.5.5.
+- Working 16 MHz RGB timing, touch initialization, and backlight sequence.
+- Tested `S1=0 / S0=0` MIC & SPK profile.
+- Local Ollama, faster-whisper, Piper, Wi-Fi/NVS settings, and the one-click Windows workflow.
 
-## 0.5.0
+## 0.5.6 - PCM-only Voice release candidate
 
-Initial supplied PlatformIO version with camera preview, local assistant requests, voice flow, display controls and local gateway communication.
+### Fixed
+
+- Added a PCM-only Voice design for Windows systems where App Control blocks PyAV native modules with errors such as `DLL load failed while importing filter`.
+- Installed faster-whisper without dependency resolution and added an import-time compatibility layer that prevents the unused PyAV decoder from loading.
+- Kept the server's existing `wave` + NumPy decoder for the panel's 16-bit PCM WAV and continued passing a `float32` waveform directly to faster-whisper.
+- Added private-environment schema tracking for Voice dependency migrations.
+- Removed the misleading environment check that treated PyAV as a critical Voice dependency.
+- Reduced repeated dependency repair attempts after runtime verification failures.
+- Simplified Uvicorn installation by dropping unnecessary `standard` extras from the required server runtime.
+
+### Changed
+
+- Updated firmware and Voice service version to 0.5.6.
+- Kept English as the default STT and answer language.
+- Preserved the stable, non-flickering baseline-cost renderer validated in 0.5.5.
+- Rewrote README and Voice documentation for a future public release of the redesigned project.
+- Reduced the repository package to current source, focused documentation, licenses, and launch scripts.
+- Removed historical release-note files, temporary renderer-comparison documents, generated environments, downloaded models, debug recordings, secrets, and build products from the distributable repository ZIP.
+- Updated third-party notices to explain that PyAV is not shipped or installed by this project.
+
+### Preserved
+
+- Working 16 MHz RGB timing and touch/backlight initialization.
+- Tested `S1=0 / S0=0` MIC & SPK profile.
+- Modern dark/cyan touch interface and stable low-cost rendering path.
+- On-screen Wi-Fi credentials, server host, Ollama port, Voice port, model, language, and TTS configuration.
+- Local Ollama, faster-whisper, Piper, NVS, and one-click Windows launcher behavior.
+- Late-start Voice detection without requiring a panel reboot.
+
+## 0.5.5 - Stable baseline-cost renderer
+
+### Fixed
+
+- Eliminated the remaining full-screen flash/shake during touch interaction on the tested panel.
+- Restored the rendering-cost model of the stable 0.3.0 implementation while preserving the modern layout.
+
+### Changed
+
+- Replaced expensive DejaVu/Roboto redraws with LovyanGFX bitmap fonts.
+- Replaced multi-layer glass controls with one opaque rounded fill and one outline.
+- Removed interaction-time gradients, shadows, highlight passes, smooth wide-line effects, experimental framebuffer swapping, and VSYNC waiting.
+- Reduced updates to the affected control or service card whenever possible.
+
+## 0.5.1 - Tabbed settings and reduced redraws
+
+- Grouped all local service endpoint settings under the Servers tab.
+- Added fixed Wi-Fi, Servers, and Assistant tabs.
+- Replaced the language Cycle action with direct English, Polish, and Auto selection.
+- Kept only Health, About, and Back in the bottom settings bar.
+- Reduced unnecessary full-page redraws for keyboard, language, and TTS interactions.
+
+## 0.5.0 - Stable Voice, English defaults, and on-screen Wi-Fi
+
+- Added editable Wi-Fi SSID and password stored in ESP32 NVS.
+- Made English the default speech-recognition and answer language.
+- Added independent STT and TTS readiness states.
+- Added local Piper startup synthesis self-test.
+- Added microphone warm-up, six-second recording, bounded normalization, conservative silence trimming, and recognition retries.
+- Added one-click Voice startup and optional desktop shortcut for Windows.
+- Fixed the overflowing 68-second HTTP timeout by using a safe 60-second value.
+- Allowed Voice to start after the panel without requiring a panel reboot.
+
+## 0.4.1 - Smooth capsule interface
+
+- Added the rounded dark/cyan interface, vector icons, and modern Home/Settings/Quick/About layouts.
+- Preserved the known-working display timing and default MIC & SPK path.
+
+## 0.3.0 - Interactive local desk assistant
+
+- Replaced the fixed-prompt demo with a complete touch interface.
+- Added Home, Settings, Quick prompts, About, and on-screen keyboard.
+- Added persistent host, ports, model, and TTS settings.
+- Added direct Ollama integration.
+- Added optional microphone recording, local faster-whisper STT, Piper TTS, and WAV playback.
+- Restored the original working 16 MHz RGB panel configuration after black-screen testing.
+
+## 0.1.0 - Stage 1 proof of concept
+
+The previous public GitHub release contained a small Arduino sketch with a fixed question, periodic joke requests, hard-coded Wi-Fi/server configuration, and no interactive touch UI, on-screen keyboard, Voice server, TTS, or NVS settings.
+

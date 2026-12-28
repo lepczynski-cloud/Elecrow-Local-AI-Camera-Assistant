@@ -1,27 +1,48 @@
-# PlatformIO, local build environments and IDE files
-.pio/
-.platformio/
-.build-venv/
-.venv/
-.idea/
-.vscode/
-cmake-build-*/
-.clangd/
-compile_commands.json
-
-# Generated website firmware
-web/firmware/
-
-# Python
-__pycache__/
-*.py[cod]
-
-# OS and editors
+# OS
 .DS_Store
 Thumbs.db
-*.swp
-*.swo
 
-# Release archives
-*.zip
-*.sha256
+# IDE
+.vscode/
+.idea/
+cmake-build-*/
+
+# Arduino / ESP32 build output
+build/
+.pio/
+.pioenvs/
+.piolibdeps/
+.platformio/
+*.bin
+*.elf
+*.map
+*.hex
+
+# Temporary and cache files
+*.tmp
+*.log
+*~
+__pycache__/
+*.py[cod]
+.build-venv/
+
+# Local secrets and private configuration
+secrets.h
+arduino_secrets.h
+include/secrets.h
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Generated website release files
+web/firmware/
+
+# Local runtime/model data must stay outside the repository
+localai-runtime/
+models/
+*.wav
+*.onnx

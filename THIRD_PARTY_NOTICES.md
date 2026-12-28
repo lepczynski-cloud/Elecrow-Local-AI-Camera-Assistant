@@ -1,18 +1,26 @@
 # Third-party notices
 
-Project firmware, website files and documentation are distributed under the MIT License in `LICENSE`.
+This repository uses or interoperates with the following projects. Their licenses apply to their own code and binaries.
 
-The build references third-party projects including:
+## Firmware dependencies
 
-- Arduino-ESP32 and esp32-camera;
-- PlatformIO;
-- pioarduino platform-espressif32;
-- LovyanGFX;
-- Adafruit AW9523;
-- ArduinoJson;
-- esptool;
-- ESP Web Tools.
+- Arduino core for ESP32
+- LovyanGFX
+- ArduinoJson
+- PlatformIO and the Espressif32 platform for development builds
 
-Each project retains its own copyright and license terms. Review those terms before redistribution.
+Dependency versions are declared in `platformio.ini`.
 
-Elecrow names are used only to describe compatible hardware. This repository does not bundle vendor firmware, vendor UI assets, AI models, speech models, cloud credentials, private certificates or external AI and voice servers.
+## Browser installer
+
+The website can load ESP Web Tools only after the user enables the browser installer. The reviewed version is pinned in `web/assets/site.js`.
+
+## LocalAI
+
+LocalAI is not bundled into the firmware or repository release. The helper scripts download the official LocalAI Docker Compose file from `localai.io`, and Docker pulls an official LocalAI container image selected by the user.
+
+LocalAI, its backends and every downloaded model may use different licenses. Review the license and usage terms for each model before installation or redistribution.
+
+## Docker
+
+Docker Desktop, Docker Engine, container runtimes and GPU drivers are not distributed by this repository. Their licenses and platform requirements apply separately.

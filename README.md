@@ -1,316 +1,237 @@
-# Elecrow Local AI Camera Assistant
+# Local Desk AI for CrowPanel Advance 7-inch ESP32-S3
 
-**Local Vision** turns the Elecrow ESP32-S3 AI Camera Module into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
+A local-first touchscreen AI assistant for the **Elecrow CrowPanel Advance 7-inch ESP32-S3, 800 x 480**. The panel is a thin client. Chat, speech recognition and optional text-to-speech run on a shared [LocalAI](https://localai.io/) server on your own network.
 
-Current release: **v0.8.1**
+The recommended backend is one official LocalAI container started with Docker Compose. The same LocalAI instance can serve this panel, the [Elecrow Local AI Camera Assistant](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant), and other API-compatible clients.
 
-[Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
+## Release 0.6.0
 
-<p align="center">
-  <img src="docs/images/device-camera-preview.webp" alt="Elecrow Local Vision AI camera showing a live preview" width="820">
-</p>
+Version 0.6.0 replaces the previous two-service design:
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/device-home-screen.webp" alt="Local Vision home screen on the real device"></td>
-    <td width="50%"><img src="docs/images/device-boot-screen.webp" alt="Local Vision startup screen on the real device"></td>
-  </tr>
-  <tr>
-    <td align="center">Camera, Voice, Controls and Settings</td>
-    <td align="center">Startup status on the real device</td>
-  </tr>
-</table>
+- removed direct Ollama `/api/*` calls;
+- removed the custom Python, faster-whisper and Piper companion server;
+- added direct OpenAI-compatible LocalAI endpoints for chat, STT and TTS;
+- added one LocalAI host, one port and an optional API key;
+- added separate chat, STT and TTS model identifiers plus a TTS voice;
+- added shared-backend documentation for multiple devices;
+- cleaned old server launchers, downloaded-model paths and release artifacts from the repository.
 
-## What runs where
-
-The assistant interface is built into the camera firmware. The AI models run separately on a computer, NAS or home server in the same local network.
-
-```text
-Camera + microphone + touchscreen
-              |
-              | private LAN
-              v
-LocalAI or another compatible local service
-              |
-              +-- vision and chat
-              +-- speech-to-text
-              +-- text-to-speech
-```
-
-This repository contains only the device firmware, its temporary setup portal, the browser update page and device documentation. It does not contain a separate AI or voice server that must be maintained together with the camera.
-
-## Main features
-
-- live 240 x 284 camera preview
-- visual questions about a frame confirmed by the user
-- general voice questions without an image
-- spoken answers when STT and TTS models are available
-- touch controls for screen brightness, volume, white camera light and RGB light
-- English and Polish assistant modes
-- direct connection to an official LocalAI container
-- optional connection to another OpenAI-compatible local service
-- optional compatibility with the earlier signed Local Vision gateway
-- temporary configuration AP that is off during normal operation
-- browser firmware update that preserves saved configuration
+See [CHANGELOG.md](CHANGELOG.md) and [the v0.5 migration guide](docs/MIGRATION_FROM_0.5.md).
 
 ## Supported hardware
 
-The ready firmware targets the **Elecrow ESP32-S3 AI Camera Module** used by this project:
+### Supported and tested target
 
-- ESP32-S3 with PSRAM
-- 16 MB flash
-- 240 x 284 ST7789 display
-- capacitive touch controller
-- GC2145 camera
-- microphone and speaker
-- white sensor LED and RGB LED
-- microSD slot
+[Elecrow CrowPanel Advance 7-inch HMI ESP32 AI Display](https://www.elecrow.com/crowpanel-advance-7-hmi-esp32-ai-display-800x480-ai-ips-touch-screen.html)
 
-The supplied firmware images are not intended for unrelated ESP32-S3 boards or different display and camera pinouts.
+- ESP32-S3
+- 7-inch 800 x 480 IPS RGB display
+- 16 MB flash and PSRAM profile used by this project
+- GT911 touch controller
+- built-in microphone and speaker path used by the firmware
+- current default hardware profile: CrowPanel V1.2-compatible startup sequence
 
-## Updating the camera
+Check the product label and board revision before flashing. Alternate touch and microphone PlatformIO environments are included for supported S3 variants.
 
-The recommended path is the browser installer at [local-vision.lepczynski.it](https://local-vision.lepczynski.it/).
+### Not compatible with this firmware
 
-Requirements:
+[Elecrow CrowPanel Advanced 7-inch ESP32-P4 HMI AI Display](https://www.elecrow.com/crowpanel-advanced-7inch-esp32-p4-hmi-ai-display-1024x600-ips-touch-screen-with-wifi-6-compatible-with-arduino-lvgl-micropython.html)
 
-- desktop Chrome or Edge
-- USB data cable
-- Elecrow device in download mode
+The P4 product uses a different SoC, a 1024 x 600 display, a different wireless architecture and different board support. It requires its own firmware target and should live in a separate repository. Do not flash this S3 build to the P4 panel.
 
-### Update and keep settings
+## Architecture
 
-1. Connect the camera over USB.
-2. Hold **BOOT**, press **RESET** once, then release **BOOT**.
-3. Select **Update device** on the project page.
-4. Keep **Erase device** disabled.
-5. Restart the camera after flashing.
+```text
+CrowPanel S3                Elecrow AI Camera             Future CrowPanel P4
+Touch / mic / speaker       Camera / mic / speaker       Separate firmware target
+        |                            |                              |
+        +----------------------------+------------------------------+
+                                     |
+                         trusted LAN, HTTP API
+                                     |
+                         one LocalAI Docker service
+                          http://SERVER_IP:8080
+                                     |
+          +--------------------------+--------------------------+
+          |                          |                          |
+  /v1/chat/completions      /v1/audio/transcriptions    /v1/audio/speech
+       chat / vision                   STT                        TTS
+```
 
-The normal update writes the boot components and application without writing the NVS configuration partition at `0x9000`. Wi-Fi, device name, AP name, administrator password, LocalAI address, API key and local preferences remain available.
+The ESP32 does not run the AI model. It records input, sends API requests, renders answers and optionally plays returned PCM WAV audio.
 
-### Clean installation
+The rationale, tradeoffs and future S3/P4 repository strategy are recorded in [docs/ARCHITECTURE_DECISION.md](docs/ARCHITECTURE_DECISION.md).
 
-Use **Clean installation** for a new board, damaged flash contents, a changed partition layout or a deliberate reset. A full erase removes the saved configuration, so Wi-Fi and the local AI connection must be configured again.
+A shared server is not limited to identical devices. Each client can select different model IDs. For example, the camera can use a vision model while this panel uses a separate chat model. All clients can share the same STT and TTS models.
 
-## First boot and temporary setup AP
+## What the panel supports
 
-The camera opens Home after the first boot. It does **not** start an access point automatically.
+- touch keyboard with a visible movable caret;
+- configurable quick prompts;
+- English, Polish and automatic reply language;
+- microphone recording and LocalAI speech-to-text;
+- optional spoken answers through LocalAI text-to-speech;
+- configurable LocalAI host, port and optional API key;
+- separate chat, STT and TTS model identifiers;
+- health check against `/v1/models`;
+- browser firmware installer and PlatformIO source build;
+- local NVS storage for panel settings.
 
-Open the temporary setup AP in either way:
+## Start LocalAI with Docker
 
-- tap **Setup AP** on Home
-- hold **BOOT** for five seconds
+Docker is the primary and documented backend path. It avoids installing Ollama, Python packages, faster-whisper and Piper directly on the host.
 
-The AP closes automatically after five minutes. Swipe upward on the display to close it immediately and return Home.
-
-### Default setup values
-
-| Item | Default value |
-| --- | --- |
-| Setup network | `Local-Vision-XXXX` |
-| Setup network password | `localvision` |
-| Setup page | `http://192.168.4.1` |
-| Administrator username | `admin` |
-| Administrator password | `admin` |
-
-The administrator password may remain `admin`. Changing it is optional. When changed, any non-empty value without line breaks is accepted. There is no minimum length or complexity rule.
-
-The AP password must remain 8 to 63 characters because it protects a WPA2 access point.
-
-The **device name**, **AP name** and **AP password** can all be changed in the setup portal.
-
-## Simplest backend: one official LocalAI container
-
-The camera can connect directly to LocalAI. One LocalAI instance can provide vision, chat, speech-to-text and text-to-speech through OpenAI-compatible endpoints.
-
-This is an example configuration, not a requirement. Another local service may be used when it exposes the same endpoints, or the earlier signed compatibility gateway can be selected in the portal.
-
-### 1. Start the official container
-
-The LocalAI project recommends its official Docker Compose file because it keeps models, backends, settings and data in persistent volumes:
+### Official quick start
 
 ```bash
 curl -fsSL https://localai.io/install/docker-compose.yaml -o docker-compose.yaml
 docker compose up -d
 ```
 
-Open the LocalAI interface at:
+Open `http://localhost:8080` on the server and install the models you want to expose. The official Compose setup keeps models, backends, configuration and application data in persistent named volumes.
 
-```text
-http://SERVER_LAN_IP:8080
-```
+Windows users can run the optional helper in [`backend/start-localai.ps1`](backend/start-localai.ps1). Linux and macOS users can run [`backend/start-localai.sh`](backend/start-localai.sh). The helpers download the official Compose file instead of maintaining a project-specific copy.
 
-Do not use `localhost` or `127.0.0.1` in the camera portal. Those addresses would refer to the camera itself. Enter the private IPv4 address of the computer running LocalAI.
+### Choose the correct official image
 
-### 2. Choose the correct official image
+The downloaded Compose file starts with the CPU image. For acceleration, select the image documented by LocalAI for your hardware and enable the matching device block in the Compose file.
 
-| Hardware | Official image |
-| --- | --- |
-| CPU only | `localai/localai:latest` |
-| NVIDIA CUDA 12 | `localai/localai:latest-gpu-nvidia-cuda-12` |
+| Hardware | Official image tag |
+|---|---|
+| CPU | `localai/localai:latest` |
 | NVIDIA CUDA 13 | `localai/localai:latest-gpu-nvidia-cuda-13` |
-| AMD ROCm | `localai/localai:latest-gpu-hipblas` |
+| NVIDIA CUDA 12 | `localai/localai:latest-gpu-nvidia-cuda-12` |
+| AMD ROCm/HIP | `localai/localai:latest-gpu-hipblas` |
 | Intel GPU | `localai/localai:latest-gpu-intel` |
 | Vulkan | `localai/localai:latest-gpu-vulkan` |
 
-For an NVIDIA container, change the image in `docker-compose.yaml` and enable the NVIDIA GPU block included in that official file. A direct `docker run` setup needs `--gpus all`.
+`latest` is convenient but moves over time. After validating your setup, pin a tested LocalAI release tag or image digest when reproducible upgrades matter.
 
-### 3. Install models in LocalAI
+### Suggested model IDs
 
-Open **Models** in the LocalAI web interface and install:
+These examples match the camera project documentation and allow both projects to use one backend:
 
-| Camera function | Example model or alias |
-| --- | --- |
-| Chat | `gemma-4-e2b-it-qat-q4_0` |
-| Vision | `moondream2-20250414` |
-| Speech-to-text | `whisper-1` |
-| Text-to-speech | `pocket-tts` |
-| Pocket TTS voice | `alba` |
+| Capability | Example LocalAI model ID | Used by this panel |
+|---|---|---|
+| Chat | `gemma-4-e2b-it-qat-q4_0` | Yes |
+| Vision | `moondream2-20250414` | No, camera only |
+| Speech-to-text | `whisper-1` | Yes |
+| Text-to-speech | `pocket-tts` | Optional |
+| TTS voice | `alba` | Optional |
 
-These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` is a voice name, not a separate model.
+Model IDs must exactly match the values returned by:
 
-Pocket TTS is a lightweight English example. For Polish speech output, install a LocalAI TTS model that supports Polish, then enter that model and its supported voice in the camera portal. Vision and transcription can still work when TTS is not installed.
-
-### 4. Optional API key
-
-LocalAI can be started with a shared API key:
-
-```text
-LOCALAI_API_KEY=replace-with-a-private-key
+```bash
+curl http://SERVER_IP:8080/v1/models
 ```
 
-The camera sends this value as:
+`pocket-tts` with `alba` is an English example shared with the camera project. The panel can still display Polish answers, but Polish spoken replies require a LocalAI TTS model or configuration that explicitly supports Polish. Change the TTS model and voice in **Settings > Models** and **Settings > Voice** when using another speech backend.
 
-```text
-Authorization: Bearer <key>
-```
+Detailed setup, GPU notes, authentication and shared-server guidance are in [docs/LOCALAI_DOCKER_SETUP.md](docs/LOCALAI_DOCKER_SETUP.md).
 
-The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080` directly to the internet.
+## Configure the panel
 
-### 5. Connect the camera
+On the touchscreen:
 
-1. Start LocalAI on a computer, NAS or home server reachable from the camera LAN.
-2. Tap **Setup AP** on the camera.
-3. Join the AP shown on the display.
-4. Open `http://192.168.4.1`.
-5. Log in using `admin / admin`, unless it was changed earlier.
-6. Enter the camera Wi-Fi settings.
-7. Select **LocalAI direct**.
-8. Enter the server private IPv4 address and port `8080`.
-9. Enter the optional LocalAI API key (leave it empty if authentication is disabled). Tap **Detect LocalAI / load models** to test the connection from the camera itself and populate the installed model lists. Successful discovery selects LocalAI direct in the form, but does not save anything until you confirm.
-10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Enter a supported TTS voice, such as `alba` for Pocket TTS.
-11. If the camera is not connected to its saved Wi-Fi yet, enter the model IDs manually, save, then reopen Setup AP to discover models. Optionally edit the device name, AP name and AP password.
-12. Select **Save and restart**. On the camera, open **Settings > Network + health > Check services**. The API connection and the four model names are checked independently using `/v1/models`.
+1. Open **Settings > Wi-Fi** and save the network name and password.
+2. Tap **Reconnect**.
+3. Open **Settings > Server**.
+4. Enter the LocalAI server private IP address or LAN hostname without `http://`.
+5. Keep port `8080` unless the host maps LocalAI to another port.
+6. Enter an API key only when LocalAI requires one.
+7. Open **Settings > Models** and enter the installed chat, STT and TTS model IDs.
+8. Open **Settings > Voice** to select the TTS voice, reply language and spoken-reply option.
+9. Tap **Health**.
 
-The camera and LocalAI host must be able to communicate on the LAN. Guest Wi-Fi and client-isolation modes can prevent device-to-device traffic.
+The panel calls:
 
-If the display shows `Gateway HTTP 404`, select **LocalAI direct**, discover models, and save. A signed compatibility gateway is never silently switched to unsigned HTTP. HTTP 200 on `/v1/models` means the API responded; a missing model is reported separately. Listed models can still fail when loaded or called. The detailed backend guide, including direct API tests, is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
-
-## Interface and gestures
-
-The four main pages are shown in the bottom navigation bar:
-
-```text
-Camera -> Voice -> Controls -> Settings -> Camera
-```
-
-| Gesture or control | Result |
-| --- | --- |
-| Swipe right to left | Open the next main page |
-| Swipe left to right | Open the previous main page |
-| Swipe upward | Save local changes and return Home |
-| Swipe upward while Setup AP is open | Close the AP and return Home |
-| Tap a bottom icon | Open that main page directly |
-| Tap the top-left control | Return to the previous level |
-| Hold BOOT for five seconds | Open the five-minute setup AP |
-
-A complete description of Home, Camera, Voice, Controls, Settings and Setup AP is available in [docs/DEVICE_INTERFACE.md](docs/DEVICE_INTERFACE.md).
-
-## Connecting another local server
-
-LocalAI direct is the easiest example, but it is not mandatory.
-
-You can use another local service that implements these routes:
-
-- `GET /v1/models` (required for discovery and the API check)
+- `GET /v1/models`
 - `POST /v1/chat/completions`
 - `POST /v1/audio/transcriptions`
 - `POST /v1/audio/speech`
 
-The camera sends vision images as JPEG base64 data URLs in an OpenAI-style `image_url` message part.
+A different local service can be used if it implements these routes with compatible request and response formats.
 
-An existing installation may instead select **Existing Local Vision compatibility gateway**. Its signed API contract is documented in [docs/COMPATIBILITY_GATEWAY.md](docs/COMPATIBILITY_GATEWAY.md).
+## Install firmware from the browser
 
-No gateway or model-server source code is bundled in this repository, so those services can be maintained independently from the camera firmware.
+The project website supports ESP Web Tools in desktop Chrome and Edge over HTTPS.
 
-## Building the firmware from source
+- **Factory installation** writes the complete image and overwrites stored settings.
+- **Update firmware** writes the app partition only. Do not choose an erase option when preserving NVS settings.
 
-Requirements:
+See [docs/WEB_INSTALL.md](docs/WEB_INSTALL.md).
 
-- Python 3.10 or newer
-- Git
-- the pinned PlatformIO tools from this repository
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r tools/requirements-build.txt
-python -m platformio run -e elecrow_ai_camera
-```
-
-Upload over USB:
+## Build with PlatformIO
 
 ```bash
-python -m platformio run -e elecrow_ai_camera -t upload
+pio run -e crowpanel_v12_local_ai
+pio run -e crowpanel_v12_local_ai -t upload
+pio device monitor -b 115200
 ```
 
-Generate the browser-installable firmware files after a successful build:
+Alternative S3 environments:
 
-```bash
-python tools/export_web.py
-```
+- `crowpanel_v12_local_ai_touch_0x14`
+- `crowpanel_v12_local_ai_mic_pdm`
+- `crowpanel_v12_local_ai_mic_pdm_touch_0x14`
 
-Or run the complete local site build:
+Copy `include/secrets.example.h` to `include/secrets.h` only when compile-time first-boot defaults are useful. The file is ignored by Git. It is not required because all settings can be entered on the touchscreen.
 
-```bash
-bash scripts/build_site.sh
-```
+CLion instructions are in [docs/UPLOAD_WITH_CLION.md](docs/UPLOAD_WITH_CLION.md).
 
-The version is defined once in `VERSION` and generated into `include/generated_version.h`. The number shown on the camera and in browser firmware manifests comes from the same source.
+## Migrating from 0.5.x
 
-## Project layout
+The old host, Wi-Fi credentials, language and TTS toggle remain in NVS after an app-only update. Version 0.6.0 uses new LocalAI-specific keys for the port and model IDs, so it starts with LocalAI defaults:
+
+- port `8080`;
+- chat `gemma-4-e2b-it-qat-q4_0`;
+- STT `whisper-1`;
+- TTS `pocket-tts`;
+- voice `alba`.
+
+The old Ollama model value is intentionally not migrated because an Ollama tag does not guarantee a matching LocalAI model ID. Run **Health** after entering the LocalAI settings.
+
+## Shared backend limits
+
+Docker improves repeatability and isolation, but it does not create unlimited capacity.
+
+- Several devices can call one LocalAI endpoint.
+- Simultaneous chat, vision, STT and TTS requests compete for CPU, RAM and VRAM.
+- First requests may be slower while a model backend loads.
+- A single LocalAI host is a single point of failure.
+- Larger installations may need request limits, separate model workers or separate LocalAI instances.
+
+For a home lab and a small number of panels, one shared instance is usually simpler than one backend per device. Monitor memory use and latency before adding more clients.
+
+## Security and privacy
+
+- Keep LocalAI on a trusted LAN or isolated VLAN.
+- Restrict port `8080` with the host firewall.
+- Do not expose LocalAI directly to the Internet.
+- Configure a LocalAI API key when other devices share the network. A legacy shared key has broad access, so use full LocalAI authentication when per-user roles or quotas are required.
+- The current panel client uses plain HTTP. An API key controls access but does not encrypt LAN traffic.
+- The API key and Wi-Fi password are stored in ESP32 NVS and are masked in the UI, not hardware-encrypted by this project.
+- Private serial diagnostics are disabled unless explicitly enabled at build time.
+
+See [SECURITY.md](SECURITY.md) and [docs/LOCAL_NETWORK_CHECKLIST.md](docs/LOCAL_NETWORK_CHECKLIST.md).
+
+## Native LocalAI installation
+
+A native LocalAI binary can work because the panel uses the same OpenAI-compatible endpoints. It is an alternative for advanced users, not the primary setup documented by this repository. Manual Ollama and custom Python voice-server installation are no longer part of the project.
+
+## Repository layout
 
 ```text
-include/          Firmware configuration and board definitions
-src/              ESP32-S3 camera firmware
-scripts/          Version generation and build entry point
-tools/            Firmware export utility and pinned build requirements
-web/              Static update page and device photographs
-docs/             LocalAI, interface and compatibility documentation
+backend/              helpers that fetch and run the official LocalAI Compose file
+docs/                 setup, migration, network, web installer and hardware notes
+include/              board and first-boot configuration
+scripts/              website release build helper
+src/main.cpp           CrowPanel S3 firmware
+web/                   project website and ESP Web Tools installer
+tools/                 firmware release export and verification
+platformio.ini         tested S3 PlatformIO environments
 ```
-
-## Privacy and security notes
-
-- No home Wi-Fi password or deployment secret is stored in this repository.
-- LocalAI requests are sent only to the configured LAN address.
-- The optional API key is stored in device NVS and is not included in public firmware.
-- Only a frame confirmed by the user is sent for visual analysis.
-- The setup AP is off during normal operation and closes after five minutes.
-- The documented web login is `admin / admin`; changing it is optional.
-- Normal browser updates preserve NVS when erase is disabled.
-- Direct LocalAI uses HTTP on the private LAN and does not encrypt local traffic.
-- The optional compatibility gateway supports HMAC authentication and private TLS.
-- Secure Boot and Flash Encryption are not enabled.
-
-See [SECURITY.md](SECURITY.md) for the complete security model.
-
-## More projects
-
-- [CrowPanel Rotary Buddy](https://crowpanel-rotary-buddy.lepczynski.it/)
-- [CrowPanel Pocket Arcade](https://pocket-arcade.lepczynski.it/)
-- [Admin Toolkit](https://admintoolkit.lepczynski.it/)
-- [ESP32 E-Paper Weather Station](https://github.com/lepczynski-cloud/esp32-e-paper-weather-station)
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Firmware, website and helper scripts are released under the license in [LICENSE](LICENSE). LocalAI and downloaded models are separate projects with their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
