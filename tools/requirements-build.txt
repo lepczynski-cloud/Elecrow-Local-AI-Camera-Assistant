@@ -1,3 +1,2 @@
-# Reproducible firmware and website release build tools.
-platformio==6.1.19
-esptool==4.11.0
+platformio==6.2.0
+esptool==5.7.0
