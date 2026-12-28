@@ -246,7 +246,7 @@ docker compose up -d</code></pre>
                 <div><strong>Vision</strong><code>moondream2-20250414</code></div>
                 <div><strong>Speech-to-text</strong><code>whisper-1</code></div>
                 <div><strong>Text-to-speech</strong><code>pocket-tts</code></div>
-                <div><strong>English voice</strong><code>alba</code></div>
+                <div><strong>Playful / Neutral voices</strong><code>alba / marius</code></div>
               </div>
               <p>The names are examples. The identifiers configured on the camera must exactly match the models installed in LocalAI.</p>
             </div>
@@ -259,7 +259,7 @@ docker compose up -d</code></pre>
               <ol class="simple-steps">
                 <li>Open Setup AP and select <strong>LocalAI direct</strong>.</li>
                 <li>Enter the server private IPv4 address, port <code>8080</code> and optional API key.</li>
-                <li>Use <strong>Detect LocalAI / load models</strong>, select the installed model IDs, then save.</li>
+                <li>Use <strong>Detect LocalAI / load models</strong>, select installed model IDs, add favorite chat and vision models, then save.</li>
                 <li>Open <strong>Settings &gt; Network + health &gt; Check services</strong> on the camera.</li>
               </ol>
             </div>
@@ -320,14 +320,14 @@ docker compose up -d</code></pre>
         <article><span>CAMERA</span><h3>See and ask</h3><p>Preview locally, confirm a frame, then ask what the AI can see.</p></article>
         <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Spoken replies are on by default and can be disabled. The last answer remains visible while the mic listens. After about 20 seconds of silence the mic switches off.</p></article>
         <article><span>CONTROLS</span><h3>Adjust the device</h3><p>Change brightness, speaker volume, the white light and RGB status light.</p></article>
-        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Choose Friendly or Playful, language, spoken replies and behavior. Check services or open Setup AP.</p></article>
+        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Cycle through saved chat and vision models, select a voice profile, change behavior and test the speaker or LocalAI voice separately.</p></article>
       </div>
 
       <div class="section-heading compact-heading">
         <p class="eyebrow">A LITTLE PERSONALITY</p>
-        <h3>Friendly or Playful. Your choice.</h3>
-        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Playful adds gentle sarcasm and cheeky computer wordplay; switch to Friendly in Conversation behavior.</p>
-        <p>Text appears before speech generation. Tap Spoken replies on the Voice screen to mute answers without turning off speech recognition. The microphone is not automatically opened at boot.</p>
+        <h3>Neutral or Playful. Your choice.</h3>
+        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Playful pairs the Pocket TTS voice alba with witty, gently sarcastic replies and mild flirting when invited. Neutral pairs marius with straightforward replies. Switch profiles in Settings &gt; Assistant &gt; Voice &amp; behavior &gt; Voice &amp; profile. Both voice IDs can be customized in Setup AP.</p>
+        <p>Text appears before speech generation. Tap Spoken replies on the Voice screen to mute answers without turning off speech recognition. The microphone is not automatically opened at boot. If sound is missing, test the offline speaker tone first, then the selected LocalAI voice on the Voice &amp; profile page.</p>
       </div>
       <div class="gesture-strip">
         <div><strong>Swipe left</strong><span>Next main page</span></div>

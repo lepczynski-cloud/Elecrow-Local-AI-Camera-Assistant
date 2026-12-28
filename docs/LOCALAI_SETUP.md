@@ -67,27 +67,27 @@ A small starting configuration is:
 | Vision model | `moondream2-20250414` | Questions about a confirmed camera frame |
 | Speech-to-text model | `whisper-1` | Voice transcription |
 | Text-to-speech model | `pocket-tts` | Spoken answers |
-| TTS voice | `alba` | Built-in Pocket TTS voice |
+| TTS voices | `alba` / `marius` | Playful / Neutral built-in Pocket TTS voices |
 
 The model identifiers entered in the camera portal must exactly match the identifiers installed in LocalAI.
 
-`moondream2-20250414` is a compact vision model. Use a dedicated chat model for general questions. The Gemma example above is also documented in the official LocalAI quickstart; choose the quantization that fits your hardware. One multimodal model can fill both roles if it supports text and images. Existing v0.8.0 settings retain the previous model for both roles after updating. Existing 0.8.1+ installations keep their separately selected IDs. Fresh 0.8.4 installations default to the Gemma chat and Moondream vision examples above. If you already installed `gemma-4-e2b-it` for a CrowPanel, enter that exact model ID in the camera Chat field rather than downloading a duplicate model.
+`moondream2-20250414` is a compact vision model. Use a dedicated chat model for general questions. The Gemma example above is also documented in the official LocalAI quickstart; choose the quantization that fits your hardware. One multimodal model can fill both roles if it supports text and images. Existing v0.8.0 settings retain the previous model for both roles after updating. Existing 0.8.1+ installations keep their separately selected IDs. Fresh installations default to the Gemma chat and Moondream vision examples above. If you already installed `gemma-4-e2b-it` for a CrowPanel, enter that exact model ID in the camera Chat field rather than downloading a duplicate model.
 
 The LocalAI browser chat page may enable agent tools or MCP by default. Their schemas consume context, especially with a small 2K-token vision model. The camera uses direct `/v1/chat/completions` requests with no agent tools. A context error in the browser chat therefore does not automatically mean the camera API is broken. Use a larger-context chat model or turn off tools in the browser chat; do not increase the configured context beyond what a model supports.
 
 ### English and Polish
 
-Pocket TTS loads an English model by default. The simplest complete voice setup is therefore English. For Polish, select Polish in the camera settings, use a suitable chat model and `whisper-1` for transcription, and install a separate LocalAI TTS model that explicitly supports Polish when spoken answers are required. Text answers, vision and Polish speech recognition continue to work when TTS is disabled with the saved **Spoken replies** touchscreen switch. TTS is enabled by default, but an installed, compatible model and a suitable voice are still required. Use the built-in English `alba` voice; no voice cloning or commercial gadget recordings are required.
+Pocket TTS loads an English model by default. The simplest complete voice setup is therefore English. For Polish, select Polish in the camera settings, use a suitable chat model and `whisper-1` for transcription, and install a separate LocalAI TTS model that explicitly supports Polish when spoken answers are required. Text answers, vision and Polish speech recognition continue to work when TTS is disabled with the saved **Spoken replies** touchscreen switch. TTS is enabled by default, but an installed, compatible model and a suitable voice are still required. Use the built-in English `alba` (Playful) and `marius` (Neutral) voices; no voice cloning or commercial gadget recordings are required.
 
 ### Konfiguracja po polsku
 
 1. W Setup AP ustaw **LocalAI direct**, adres IP serwera oraz port (zwykle `8080`). Wybierz dokładne identyfikatory modeli z listy `/v1/models`. Jeśli panel korzysta już z `gemma-4-e2b-it`, kamera może używać tego samego modelu do czatu. Model do obrazów musi obsługiwać vision.
 2. Wybierz `whisper-1` dla STT i **Polish** jako język rozmowy. Do odczytywania po polsku wybierz model TTS i głos, które jawnie wspierają język polski. Domyślne `pocket-tts` z `alba` jest przykładem angielskim, a nie gotową polską syntezą.
 3. W **Voice** możesz wyłączyć **Spoken replies**. Kamera nadal będzie rozpoznawać mowę i wyświetlać odpowiedzi. Ustawienie jest zapamiętywane.
-4. W **Settings > Assistant > Conversation behavior** wybierz **Playful** (lekki sarkazm, autorskie żarty, domyślnie włączony) albo **Friendly**. Spróbuj powiedzieć „Cześć”, „Opowiedz mi żart”, „Dogryź mi” lub „Jak się masz?”. Te krótkie frazy mogą zwrócić gotową odpowiedź bez uruchamiania modelu czatu. Synteza mowy nadal wymaga LocalAI.
+4. W **Settings > Assistant > Voice & behavior > Voice & profile** wybierz **Playful** (autorskie żarty, lekki flirt i sarkazm, głos `alba`) albo **Neutral** (głos `marius`). Spróbuj powiedzieć „Cześć”, „Opowiedz mi żart”, „Dogryź mi” lub „Jak się masz?”. Te krótkie frazy mogą zwrócić gotową odpowiedź bez uruchamiania modelu czatu. Synteza mowy nadal wymaga LocalAI.
 5. Po około 20 sekundach ciszy kamera wyłącza mikrofon. Poprzednia odpowiedź pozostaje widoczna, a przy włączonym i działającym TTS urządzenie odczytuje krótkie pożegnanie. **Ask again** wznawia rozmowę; na starcie urządzenie nie nasłuchuje automatycznie.
 
-Jeżeli odpowiedź się nie pojawia, sprawdź dokładny model czatu i logi LocalAI. Wersja 0.8.4 ogranicza rozumowanie na poziomie pojedynczego zapytania (bez zmiany ustawień wspólnego serwera), używa 768 tokenów i ponawia tylko pustą odpowiedź z oznaką wyczerpania limitu lub samego rozumowania, maksymalnie raz z 1536 tokenami. Tekst pojawia się przed syntezą głosu.
+Jeżeli odpowiedź się nie pojawia, sprawdź dokładny model czatu i logi LocalAI. Od wersji 0.8.4 kamera ogranicza rozumowanie na poziomie pojedynczego zapytania (bez zmiany ustawień wspólnego serwera), używa 768 tokenów i ponawia tylko pustą odpowiedź z oznaką wyczerpania limitu lub samego rozumowania, maksymalnie raz z 1536 tokenami. Tekst pojawia się przed syntezą głosu.
 
 ## 3. Optional API key
 
@@ -168,7 +168,7 @@ Persistent volumes retain models and LocalAI data. Review LocalAI release notes 
 - **No network route**: disable client isolation for the relevant private network, or place both devices on a LAN where local clients may communicate.
 - **Slow response or read timeout**: the camera allows up to 60 seconds of HTTP read inactivity for inference; a cold model may take longer. Warm up each model with one request from LocalAI first, use a smaller quantized model or a supported GPU image and verify GPU access. Direct chat and vision requests use `max_tokens: 768` and per-request `metadata.enable_thinking: "false"` (supported by compatible LocalAI backends). A valid empty final answer with `finish_reason: length` or reasoning evidence is retried once with 1536 tokens; HTTP failures are not blindly retried and reasoning is not spoken. Text is displayed before the separate TTS call. On serial, `[latency] STT`, `[latency] assistant text` and `[latency] TTS` timings help isolate a slow stage. HTTP inference and TTS remain synchronous; speed depends on model, CPU/GPU, cold loading and shared server workload.
 - **Context window too small in the LocalAI web chat**: disable unnecessary agent tools/MCP or select a suitable text chat model. The camera uses the simpler API, not the agent chat session.
-- **Speech errors**: check the returned endpoint and status. If TTS fails, text output can still work. `alba` is a Pocket TTS voice, not another model to install.
+- **Speech errors**: check the returned endpoint and status. If TTS fails, text output can still work. `alba` and `marius` are Pocket TTS voices, not additional models to install.
 - **Setup AP still visible**: wait up to five minutes, swipe upward on the device, or restart the camera.
 
 ### Direct API checks (optional)
@@ -190,3 +190,22 @@ curl http://SERVER_IP:8080/v1/audio/speech \
 A successful chat reply confirms that the selected model accepts text inference. It does not confirm vision, STT or TTS support. Check `docker compose logs -f --tail=50` while pressing Check services or using the assistant; the direct API check sends `GET /v1/models`, not `/api/v1/health`.
 
 Official documentation: [chat API](https://localai.io/docs/models/capabilities/text/), [vision](https://localai.io/docs/models/capabilities/vision/), [audio](https://localai.io/docs/models/capabilities/audio/), [agent chats](https://localai.io/docs/features/chats/).
+
+
+## Diagnose speech output
+
+1. Set the camera's language to English for Pocket TTS. Check the volume under **Controls**, then open **Settings > Assistant > Voice & behavior > Voice & profile**.
+2. Tap **Test speaker (tone)**. It exercises local I2S playback and the amplifier without a network or TTS model. A success message only confirms that audio was sent to the speaker path. If inaudible, verify the physical speaker connection and read the serial log (`115200`, `[audio] output ... peak=...`).
+3. Enable **Spoken replies**, select a profile and tap **Test selected voice**. A tone that works while the voice fails points to TTS, the returned WAV, or the selected voice. Read the error on screen and the LocalAI logs.
+4. From the LocalAI host, test the same endpoint (PowerShell):
+
+```powershell
+$body = @{model='pocket-tts'; input='Hello. This is a voice test.'; voice='alba'; response_format='wav'} | ConvertTo-Json
+Invoke-WebRequest -Uri 'http://localhost:8080/v1/audio/speech' -Method Post -ContentType 'application/json' -Body $body -OutFile 'test.wav'
+```
+
+If authentication is enabled, include `-Headers @{Authorization="Bearer $env:LOCALAI_API_KEY"}` with your own key in that environment variable. Play `test.wav` locally. Repeat with `voice='marius'` if needed. No separate TTS container is required. Run `docker compose logs --tail=100` from the directory of your existing LocalAI Compose stack.
+
+The camera accepts bounded mono/stereo PCM16/24/32 and float32 WAV at 8-48 kHz, with compatible WAVE_FORMAT_EXTENSIBLE support. On HTTP 404 or 405 it tries LocalAI's legacy `/tts` route once. A successful model-list response alone does not establish that synthesis or playback works.
+
+**Po polsku:** Najpierw przetestuj lokalny dźwięk (**Test speaker (tone)**), następnie syntezę mowy (**Test selected voice**). Jeśli oba profile milczą, sprawdź komunikat na ekranie, logi LocalAI oraz plik WAV zapisany powyższym poleceniem. Pocket TTS w tym przykładzie jest angielski; polski głos wymaga osobnego, zgodnego modelu TTS i właściwych identyfikatorów głosów. Ulubione modele czatu i obrazu dodasz w lokalnym portalu Setup AP. Po zapisaniu ustawień przełączasz je dotykiem na ekranie Models & setup, bez restartu i bez zmiany serwera.

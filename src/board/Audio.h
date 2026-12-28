@@ -49,12 +49,13 @@ class Audio {
   // conversations use captureUtterance().
   bool recordWav(OwnedBuffer& wav, String& error);
 
-  // Plays validated PCM16 WAV data in small chunks. A touch/button callback can
+  // Plays validated PCM16/24/32 or float32 WAV in small chunks. A touch/button callback can
   // interrupt speech immediately without resetting the device.
   bool playWavInterruptible(uint8_t* wav, size_t size, String& error,
                             AudioCancelCallback cancelCallback,
                             void* callbackContext, bool& interrupted);
   bool playWav(uint8_t* wav, size_t size, String& error);
+  bool playTestTone(String& error);
 
   void setVolume(uint8_t percent) { volumePercent_ = percent > 100 ? 100 : percent; }
   uint8_t volume() const { return volumePercent_; }

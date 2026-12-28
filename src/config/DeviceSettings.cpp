@@ -7,7 +7,7 @@
 
 namespace {
 constexpr char kNamespace[] = "local-ai";
-constexpr uint32_t kSchemaVersion = 5;
+constexpr uint32_t kSchemaVersion = 6;
 constexpr size_t kMaximumCaBytes = 4096;
 constexpr size_t kMaximumApiKeyBytes = 256;
 constexpr char kDefaultSetupApPassword[] = "localvision";
@@ -290,6 +290,19 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     settings_.ttsModel = isAllowedModel(savedTts) ? savedTts : String(kDefaultTtsModel);
     settings_.ttsVoice = isSafeName(savedVoice, 160) ? savedVoice : String(kDefaultTtsVoice);
   }
+  // Preserve custom TTS choices on upgrades; only Pocket TTS has these built-in names.
+  const String neutralDefault = settings_.ttsModel == "pocket-tts"
+      ? String("marius") : settings_.ttsVoice;
+  const String savedNeutral = preferences.getString("tts_neutral", neutralDefault);
+  settings_.neutralTtsVoice = isSafeName(savedNeutral, 160) ? savedNeutral : neutralDefault;
+  if (!normalizeModelList(preferences.getString("chat_favs", ""),
+                          settings_.aiModel, settings_.chatFavorites)) {
+    settings_.chatFavorites = settings_.aiModel;
+  }
+  if (!normalizeModelList(preferences.getString("vision_favs", ""),
+                          settings_.visionModel, settings_.visionFavorites)) {
+    settings_.visionFavorites = settings_.visionModel;
+  }
   settings_.assistantLanguage =
       preferences.getUChar("lang", static_cast<uint8_t>(settings_.assistantLanguage)) == 1
           ? AssistantLanguage::Polish
@@ -312,6 +325,9 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     preferences.putString("stt_model", settings_.sttModel);
     preferences.putString("tts_model", settings_.ttsModel);
     preferences.putString("tts_voice", settings_.ttsVoice);
+    preferences.putString("tts_neutral", settings_.neutralTtsVoice);
+    preferences.putString("chat_favs", settings_.chatFavorites);
+    preferences.putString("vision_favs", settings_.visionFavorites);
     preferences.putUInt("schema", kSchemaVersion);
   }
   preferences.end();
@@ -368,6 +384,12 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   ok = preferences.putString("stt_model", candidate.sttModel) > 0 && ok;
   ok = preferences.putString("tts_model", candidate.ttsModel) > 0 && ok;
   ok = preferences.putString("tts_voice", candidate.ttsVoice) > 0 && ok;
+  ok = preferences.putString("tts_neutral", candidate.neutralTtsVoice) > 0 && ok;
+  String chatList, visionList;
+  normalizeModelList(candidate.chatFavorites, candidate.aiModel, chatList);
+  normalizeModelList(candidate.visionFavorites, candidate.visionModel, visionList);
+  ok = preferences.putString("chat_favs", chatList) > 0 && ok;
+  ok = preferences.putString("vision_favs", visionList) > 0 && ok;
   ok = preferences.putUChar("lang", static_cast<uint8_t>(candidate.assistantLanguage)) ==
            sizeof(uint8_t) &&
        ok;
@@ -388,6 +410,8 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   }
 
   settings_ = candidate;
+  settings_.chatFavorites = chatList;
+  settings_.visionFavorites = visionList;
   settings_.networkConfigured = true;
   Serial.printf("[settings] saved %s configuration to NVS\n",
                 aiBackendName(settings_.backend));
@@ -545,7 +569,14 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     error = "One of the configured model names contains unsupported characters.";
     return false;
   }
-  if (!isSafeName(candidate.ttsVoice, 160)) {
+  String normalized;
+  if (!normalizeModelList(candidate.chatFavorites, candidate.aiModel, normalized) ||
+      !normalizeModelList(candidate.visionFavorites, candidate.visionModel, normalized)) {
+    error = "Save at most 8 distinct valid model IDs per role, including the selected model.";
+    return false;
+  }
+  if (!isSafeName(candidate.ttsVoice, 160) ||
+      !isSafeName(candidate.neutralTtsVoice, 160)) {
     error = "The TTS voice must contain 1 to 160 characters and no line breaks.";
     return false;
   }
@@ -660,6 +691,75 @@ bool DeviceSettingsStore::isAllowedModel(const String& model) {
       return false;
     }
   }
+  return true;
+}
+
+bool DeviceSettingsStore::normalizeModelList(const String& input,
+                                             const String& selected,
+                                             String& output) {
+  output = "";
+  if (input.length() > MAX_SAVED_MODELS * 100U || !isAllowedModel(selected)) return false;
+  String items[MAX_SAVED_MODELS];
+  uint8_t count = 0;
+  auto add = [&](const String& item) -> bool {
+    if (!isAllowedModel(item)) return false;
+    for (uint8_t i = 0; i < count; ++i) if (items[i] == item) return true;
+    if (count >= MAX_SAVED_MODELS) return false;
+    items[count++] = item;
+    return true;
+  };
+  size_t start = 0;
+  for (size_t i = 0; i <= input.length(); ++i) {
+    if (i != input.length() && input[i] != ',') continue;
+    String item = input.substring(start, i);
+    item.trim();
+    if (item.length() && !add(item)) return false;
+    start = i + 1U;
+  }
+  if (!add(selected)) return false;
+  for (uint8_t i = 0; i < count; ++i) {
+    if (i) output += ',';
+    output += items[i];
+  }
+  return true;
+}
+
+String DeviceSettingsStore::nextSavedModel(const String& list,
+                                           const String& current,
+                                           const uint8_t step) {
+  String normalized;
+  if (!normalizeModelList(list, current, normalized)) return current;
+  String items[MAX_SAVED_MODELS];
+  uint8_t count = 0, selected = 0;
+  size_t start = 0;
+  for (size_t i = 0; i <= normalized.length(); ++i) {
+    if (i != normalized.length() && normalized[i] != ',') continue;
+    items[count] = normalized.substring(start, i);
+    if (items[count] == current) selected = count;
+    ++count;
+    start = i + 1U;
+  }
+  return count ? items[(selected + step) % count] : current;
+}
+
+bool DeviceSettingsStore::saveModelSelection(const bool vision,
+                                             const String& model,
+                                             String& error) {
+  const String& current = vision ? settings_.visionModel : settings_.aiModel;
+  const String& list = vision ? settings_.visionFavorites : settings_.chatFavorites;
+  bool found = model == current;
+  for (uint8_t i = 1; i < MAX_SAVED_MODELS && !found; ++i) {
+    found = nextSavedModel(list, current, i) == model;
+  }
+  if (!found || !isAllowedModel(model)) { error = "Model is not in the saved list."; return false; }
+  if (model == current) return true;
+  Preferences preferences;
+  if (!preferences.begin(kNamespace, false)) { error = "Cannot open model settings."; return false; }
+  const bool ok = preferences.putString(vision ? "vision_model" : "ai_model", model) > 0;
+  preferences.end();
+  if (!ok) { error = "Cannot save selected model."; return false; }
+  if (vision) settings_.visionModel = model;
+  else settings_.aiModel = model;
   return true;
 }
 

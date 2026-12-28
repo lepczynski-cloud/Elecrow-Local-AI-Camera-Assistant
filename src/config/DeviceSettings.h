@@ -67,7 +67,13 @@ struct DeviceSettings {
   String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
   String ttsModel = "pocket-tts";
-  String ttsVoice = "alba";
+  String ttsVoice = "alba";  // Playful profile
+  String neutralTtsVoice = "marius";
+  String chatFavorites;   // canonical comma-separated IDs, includes selected model
+  String visionFavorites;
+  const String& activeTtsVoice() const {
+    return playfulPersonality ? ttsVoice : neutralTtsVoice;
+  }
   AssistantLanguage assistantLanguage = AssistantLanguage::English;
   bool spokenReplies = true;
   bool playfulPersonality = true;
@@ -96,6 +102,13 @@ class DeviceSettingsStore {
                                 bool visionAutoApply,
                                 uint8_t standbyMinutes,
                                 String& error);
+
+  bool saveModelSelection(bool vision, const String& model, String& error);
+  static bool normalizeModelList(const String& input, const String& selected,
+                                 String& output);
+  static String nextSavedModel(const String& list, const String& current,
+                               uint8_t step);
+  static constexpr uint8_t MAX_SAVED_MODELS = 8;
 
   bool saveSpeechPreferences(bool spokenReplies, bool playfulPersonality,
                              String& error);

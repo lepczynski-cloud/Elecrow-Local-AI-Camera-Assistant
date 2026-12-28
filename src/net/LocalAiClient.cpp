@@ -262,9 +262,9 @@ String responseErrorDetail(const String& body) {
   return plain;
 }
 
-bool modelListContains(JsonDocument& document, const String& requested) {
-  JsonArray data = document["data"].as<JsonArray>();
-  for (JsonVariant item : data) {
+bool modelListContains(const JsonDocument& document, const String& requested) {
+  JsonArrayConst data = document["data"].as<JsonArrayConst>();
+  for (JsonVariantConst item : data) {
     if (String(item["id"] | "") == requested) return true;
   }
   return false;
@@ -280,6 +280,8 @@ bool LocalAiClient::begin(const DeviceSettings& settings, String& error) {
   directAudioWav_.reset();
   directSpeechWav_.reset();
   settings_ = settings;
+  installedModels_.clear();
+  modelListValid_ = false;
 
   if (!DeviceSettingsStore::validate(settings_, error)) return false;
 
@@ -391,9 +393,14 @@ bool LocalAiClient::discoverModels(JsonDocument& models, String& error) {
   return true;
 }
 
+bool LocalAiClient::isModelListed(const String& model) const {
+  return modelListValid_ && modelListContains(installedModels_, model);
+}
+
 bool LocalAiClient::directHealthCheck(String& error) {
-  JsonDocument models;
-  if (!discoverModels(models, error)) return false;
+  modelListValid_ = discoverModels(installedModels_, error);
+  if (!modelListValid_) return false;
+  const JsonDocument& models = installedModels_;
 
   capabilities_.aiModel = settings_.aiModel;
   capabilities_.aiReady = modelListContains(models, settings_.aiModel);
@@ -896,7 +903,7 @@ bool LocalAiClient::directSynthesize(const String& text,
   JsonDocument request;
   request["model"] = settings_.ttsModel;
   request["input"] = speechText;
-  request["voice"] = settings_.ttsVoice;
+  request["voice"] = settings_.activeTtsVoice();
   request["response_format"] = "wav";
   String requestBody;
   serializeJson(request, requestBody);
@@ -907,7 +914,12 @@ bool LocalAiClient::directSynthesize(const String& text,
           reinterpret_cast<const uint8_t*>(requestBody.c_str()),
           requestBody.length(), app_config::MAX_WAV_DOWNLOAD_BYTES, generated,
           error)) {
-    return false;
+    if (lastHttpStatus_ != 404 && lastHttpStatus_ != 405) return false;
+    Serial.println("[local-ai] speech route unavailable; trying /tts once");
+    error = "";
+    if (!directBinaryPost("/tts", "application/json",
+            reinterpret_cast<const uint8_t*>(requestBody.c_str()), requestBody.length(),
+            app_config::MAX_WAV_DOWNLOAD_BYTES, generated, error)) return false;
   }
   if (generated.size() <= 44 ||
       std::memcmp(generated.data(), "RIFF", 4) != 0 ||
@@ -915,6 +927,8 @@ bool LocalAiClient::directSynthesize(const String& text,
     error = "LocalAI returned audio that is not a PCM WAV file.";
     return false;
   }
+  Serial.printf("[local-ai] speech WAV received: %u bytes, voice=%s\n",
+                static_cast<unsigned>(generated.size()), settings_.activeTtsVoice().c_str());
   directSpeechWav_ = std::move(generated);
   audioId = kDirectSpeechId;
   return true;
@@ -1111,9 +1125,10 @@ bool LocalAiClient::directBinaryPost(const String& path,
   Serial.printf("[local-ai] POST %s -> %d\n", path.c_str(), statusCode);
   if (statusCode < 200 || statusCode >= 300) {
     String detail;
-    if (statusCode > 0 && http.getSize() >= 0 &&
-        http.getSize() <= static_cast<int>(kMaximumErrorBodyBytes)) {
-      detail = responseErrorDetail(http.getString());
+    if (statusCode > 0 && http.getSize() <= static_cast<int>(kMaximumErrorBodyBytes)) {
+      BoundedStringSink errorSink(kMaximumErrorBodyBytes);
+      http.writeToStream(&errorSink);
+      detail = responseErrorDetail(errorSink.value());
     }
     error = statusCode < 0
                 ? "Cannot connect to " + gatewayDescription() + " (" +

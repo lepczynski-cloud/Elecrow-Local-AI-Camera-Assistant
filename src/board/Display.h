@@ -25,6 +25,10 @@ struct UiControlState {
 
 struct UiAssistantState {
   String model;
+  String visionModel;
+  String activeVoice;
+  String modelNotice;
+  String speechNotice;
   String language;
   bool directBackend = true;
   bool spokenReplies = true;
@@ -48,6 +52,8 @@ enum class UiScreen : uint8_t {
   Settings,
   AssistantSettings,
   BehaviorSettings,
+  ModelSettings,
+  SpeechSettings,
   NetworkSettings,
   Portal,
   CaptureConfirm,
@@ -91,6 +97,12 @@ enum class UiAction : uint8_t {
   ToggleRgb,
   OpenAssistantSettings,
   OpenBehaviorSettings,
+  OpenModelSettings,
+  OpenSpeechSettings,
+  NextVisionModel,
+  RefreshModelList,
+  TestSpeaker,
+  TestSpeech,
   OpenNetworkSettings,
   ToggleLanguage,
   NextModel,
@@ -130,6 +142,8 @@ class Display {
                     const UiServiceState& services);
   void showAssistantSettings(const UiAssistantState& assistant);
   void showBehaviorSettings(const UiAssistantState& assistant);
+  void showModelSettings(const UiAssistantState& assistant);
+  void showSpeechSettings(const UiAssistantState& assistant);
   void showNetworkSettings(const String& localIp, const String& gateway,
                            const UiServiceState& services);
   void showCaptureConfirmation(const UiServiceState& services, bool forVoice,
@@ -173,6 +187,8 @@ class Display {
   void drawButton(int x, int y, int w, int h, const String& label,
                   uint8_t icon, bool active = true, bool selected = false,
                   const String& secondary = "");
+  void drawModelButton(int x, int y, int w, int h, const String& label,
+                       uint8_t icon, const String& model);
   void drawPresetButton(int x, int y, int w, int h, const String& label,
                         bool selected, uint16_t accentColor);
   void drawIcon(uint8_t icon, int centerX, int centerY, uint16_t color,

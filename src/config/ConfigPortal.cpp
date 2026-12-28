@@ -352,6 +352,10 @@ void ConfigPortal::handleSave() {
   candidate.ttsModel.trim();
   candidate.ttsVoice = server_.arg("tts_voice");
   candidate.ttsVoice.trim();
+  candidate.neutralTtsVoice = server_.arg("tts_neutral");
+  candidate.neutralTtsVoice.trim();
+  candidate.chatFavorites = server_.arg("chat_favs");
+  candidate.visionFavorites = server_.arg("vision_favs");
   candidate.assistantLanguage =
       server_.arg("assistant_language") == "pl"
           ? AssistantLanguage::Polish
@@ -584,12 +588,28 @@ String ConfigPortal::renderSettings(const String& notice) const {
   };
   modelField("ai_model", "Chat model", settings.aiModel);
   modelField("vision_model", "Vision model", settings.visionModel);
+  if (settings.usesLocalAi()) {
+    body += F("<p class='muted'>Save up to eight model IDs per role (including the active one). The camera cycles through saved, installed models. Select from discovery or type exact IDs separated by commas.</p>");
+  } else {
+    body += F("<p class='muted'>Favorites are used in LocalAI direct mode; the compatibility gateway retains its original model selection.</p>");
+  }
+  auto favoritesField = [&](const char* name, const char* label, const String& value) {
+    body += "<label for='" + String(name) + "'>" + label + "</label>";
+    body += "<input id='" + String(name) + "' name='" + name + "' maxlength='800' value='" + htmlEscape(value) + "'>";
+    body += "<select hidden id='" + String(name) + "_pick' aria-label='Add installed model'></select>";
+  };
+  favoritesField("chat_favs", "Saved chat models (comma-separated)", settings.chatFavorites);
+  favoritesField("vision_favs", "Saved vision models (comma-separated)", settings.visionFavorites);
   modelField("stt_model", "Speech-to-text model", settings.sttModel);
   modelField("tts_model", "Text-to-speech model", settings.ttsModel);
   body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT and Pocket TTS for English speech.</p>");
-  body += F("<label for='tts_voice'>TTS voice</label>");
+  body += F("<label for='tts_voice'>Playful profile voice (Pocket TTS: alba)</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
           htmlEscape(settings.ttsVoice) + "'>";
+  body += F("<label for='tts_neutral'>Neutral profile voice (Pocket TTS: marius)</label>");
+  body += "<input id='tts_neutral' name='tts_neutral' maxlength='160' required value='" +
+          htmlEscape(settings.neutralTtsVoice) + "'>";
+  body += F("<p class='muted'>Both profiles share the configured TTS model. For other TTS models enter two compatible voice IDs, or the same ID twice. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");
@@ -604,7 +624,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
           ">Speak answers with the configured TTS voice</label>";
   body += String("<label class='check'><input type='checkbox' name='playful_personality' value='1'") +
           (settings.playfulPersonality ? " checked" : "") +
-          ">Playful personality (gentle sarcasm and wordplay)</label>";
+          ">Playful voice profile (witty, cheeky and gently sarcastic); unchecked = Neutral</label>";
   body += String("<label class='check'><input type='checkbox' name='continuous_conversation' value='1'") +
           (settings.continuousConversation ? " checked" : "") +
           ">Continue listening after each answer</label>";
@@ -664,12 +684,26 @@ String ConfigPortal::renderSettings(const String& notice) const {
 (() => {
   const el = id => document.getElementById(id);
   const fields = ['ai_model','vision_model','stt_model','tts_model'];
+  const favorites = ['chat_favs','vision_favs'];
   const button = el('discover_models');
   const status = el('discovery_status');
-  const hideLists = () => fields.forEach(id => { el(id + '_pick').hidden = true; });
+  const hideLists = () => [...fields,...favorites].forEach(id => { el(id + '_pick').hidden = true; });
   fields.forEach(id => {
     const pick = el(id + '_pick');
     pick.addEventListener('change', () => { if (pick.value) el(id).value = pick.value; });
+  });
+  favorites.forEach(id => {
+    const pick = el(id + '_pick');
+    pick.addEventListener('change', () => {
+      if (!pick.value) return;
+      const entries = el(id).value.split(',').map(s => s.trim()).filter(Boolean);
+      const role = id === 'chat_favs' ? 'ai_model' : 'vision_model';
+      const active = el(role).value.trim();
+      const next = [...new Set([...entries,pick.value])];
+      if (new Set([...next,active].filter(Boolean)).size <= 8) el(id).value = next.join(', ');
+      else status.textContent = 'Maximum 8 models per role, including the active model.';
+      pick.value = '';
+    });
   });
   ['server_ip','server_port','api_key','clear_api_key','backend'].forEach(id => {
     el(id).addEventListener('change', hideLists);
@@ -697,6 +731,12 @@ String ConfigPortal::renderSettings(const String& notice) const {
         pick.replaceChildren(new Option('Choose an installed model...', ''));
         result.models.forEach(name => pick.add(new Option(name, name)));
         if (result.models.includes(el(id).value)) pick.value = el(id).value;
+        pick.hidden = !result.models.length;
+      });
+      favorites.forEach(id => {
+        const pick = el(id + '_pick');
+        pick.replaceChildren(new Option('Add an installed model...', ''));
+        result.models.forEach(name => pick.add(new Option(name, name)));
         pick.hidden = !result.models.length;
       });
       const missing = fields.filter(id => !result.models.includes(el(id).value));

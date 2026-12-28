@@ -35,6 +35,9 @@ class LocalAiClient {
   bool healthCheck(String& error);
   bool discoverModels(JsonDocument& models, String& error);
   int lastHttpStatus() const { return lastHttpStatus_; }
+  bool hasModelList() const { return modelListValid_; }
+  bool isModelListed(const String& model) const;
+  void applyVoiceProfile(bool playful) { settings_.playfulPersonality = playful; }
 
   bool uploadImage(const uint8_t* data, size_t size, String& blobId,
                    String& error);
@@ -116,6 +119,8 @@ class LocalAiClient {
 
   DeviceSettings settings_;
   GatewayCapabilities capabilities_;
+  JsonDocument installedModels_;
+  bool modelListValid_ = false;
   String baseUrl_;
   OwnedBuffer directImageJpeg_;
   OwnedBuffer directAudioWav_;

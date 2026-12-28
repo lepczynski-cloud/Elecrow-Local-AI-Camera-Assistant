@@ -349,6 +349,7 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
   static const char* joke[] = {"tell me a joke", "make me laugh", "say something funny", "tell a joke", "can you tell me a joke", "opowiedz zart", "opowiedz mi zart", "powiedz mi dowcip", "powiedz cos smiesznego", "rozsmiesz mnie", "opowiedz dowcip"};
   static const char* roast[] = {"roast me", "give me a roast", "tease me", "dogryz mi", "zartuj ze mnie", "podokuczaj mi"};
   static const char* compliment[] = {"you are cute", "youre cute", "you are beautiful", "youre beautiful", "you are pretty", "youre pretty", "you are funny", "jestes urocza", "jestes piekna", "jestes ladna", "jestes zabawna"};
+  static const char* banter[] = {"flirt with me", "do you like me", "did you miss me", "i missed you", "give me a pickup line", "poflirtuj ze mna", "lubisz mnie", "tesknilas za mna", "tesknilem za toba", "powiedz mi tekst na podryw"};
   static const char* presence[] = {"are you there", "are you awake", "can you hear me", "jestes tam", "jestes tu", "czy mnie slyszysz", "slyszysz mnie"};
   if (any(hello, sizeof(hello)/sizeof(*hello))) {
     if (!playful) answer = pl ? "Cześć! W czym mogę pomóc?" : "Hello! How can I help?";
@@ -379,17 +380,24 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
     static const char* pol[] = {"Mój kalendarz chciał wziąć wolne. Nie znalazł wolnego terminu.", "Poprosiłam router o podwyżkę. Zaproponował mi lepsze połączenie.", "Procesor zapisał się na medytację. Chciał mieć mniej wątków w głowie.", "Próbowałam uporządkować kable. Założyły związek zawodowy.", "Klawiatura chciała jechać na urlop. Potrzebowała trochę przestrzeni.", "Poprosiłam serwer o szybką odpowiedź. Stwierdził, że to poza zakresem.", "Napisałam list miłosny do baterii. Stwierdziła, że nie ma między nami iskry.", "Lampka biurkowa założyła startup. Podobno miała świetlaną przyszłość."};
     pick(en, pol, playful ? 8 : 6);
   } else if (any(roast, sizeof(roast)/sizeof(*roast))) {
-    if (!playful) answer = pl ? "Włącz tryb Playful, jeśli masz ochotę na żarty." : "Turn on Playful mode if you want a little teasing.";
+    if (!playful) answer = pl ? "Wybierz profil Playful, jeśli masz ochotę na żarty." : "Choose the Playful profile if you want a little teasing.";
     else {
-      static const char* en[] = {"I'd roast you, but your CPU is probably already doing the job.", "You're asking a tiny camera for attitude. I admire the commitment.", "You're doing great. Even the loading screen is impressed by your patience.", "I'd offer technical support, but your desk might need a coffee first."};
-      static const char* pol[] = {"Mogłabym Ci dogryźć, ale procesor chyba już robi to za mnie.", "Prosisz małą kamerę o sarkazm. Podziwiam zaangażowanie.", "Świetnie Ci idzie. Nawet ekran ładowania podziwia Twoją cierpliwość.", "Zaproponowałabym wsparcie techniczne, ale najpierw przyda się kawa."};
+      static const char* en[] = {"I'd roast you, but your CPU is already doing the heavy lifting.", "You came to a tiny camera for a reality check. Bold strategy.", "That's your master plan? Adorable. Let's see if it compiles.", "I'd give you a standing ovation, but someone forgot to install my legs."};
+      static const char* pol[] = {"Mogłabym Ci dogryźć, ale procesor już odwala ciężką robotę.", "Przychodzisz do małej kamery po ocenę rzeczywistości. Odważnie.", "To jest Twój genialny plan? Urocze. Zobaczymy, czy się skompiluje.", "Dałabym Ci owację na stojąco, ale ktoś zapomniał zamontować mi nogi."};
       pick(en, pol, 4);
     }
   } else if (any(compliment, sizeof(compliment)/sizeof(*compliment))) {
     if (!playful) answer = pl ? "Dziękuję, to miłe!" : "Thank you, that's kind!";
     else {
-      static const char* en[] = {"Careful, you're making my status LED blush.", "I like a good connection. Preferably stable and encrypted.", "Oh, stop. My circuits are warm enough already.", "Flattery accepted. Please keep the firmware updates coming."};
-      static const char* pol[] = {"Uważaj, moja dioda statusu zaczyna się rumienić.", "Lubię dobre połączenia. Najlepiej stabilne i szyfrowane.", "Och, przestań. Moje układy są już wystarczająco rozgrzane.", "Komplement przyjęty. Nie zapomnij o aktualizacjach firmware."};
+      static const char* en[] = {"Careful, you're making my status LED blush.", "Nice line. I do appreciate a strong connection, preferably encrypted.", "Oh, stop. My circuits are already getting warm.", "Smooth talk. Now show me some cable management."};
+      static const char* pol[] = {"Uważaj, moja dioda statusu zaczyna się rumienić.", "Niezły tekst. Lubię mocne połączenia, najlepiej szyfrowane.", "Och, przestań. Moje układy już się rozgrzewają.", "Gładko Ci idzie. A teraz pokaż, jak ogarniasz kable."};
+      pick(en, pol, 4);
+    }
+  } else if (any(banter, sizeof(banter)/sizeof(*banter))) {
+    if (!playful) answer = pl ? "Miło Cię słyszeć. W czym mogę pomóc?" : "Nice to hear from you. How can I help?";
+    else {
+      static const char* en[] = {"Is that your best pickup line? Come on, even my Wi-Fi has better range.", "You've got my attention. Try not to waste it on another firmware update.", "I like a confident entrance. Bonus points if you remembered to charge your phone.", "Well, hello, trouble. Keep talking, I have excellent reception."};
+      static const char* pol[] = {"To Twój najlepszy tekst na podryw? Daj spokój, nawet moje Wi-Fi ma większy zasięg.", "Masz moją uwagę. Tylko nie zmarnuj jej na kolejną aktualizację firmware.", "Lubię pewne siebie wejścia. Dodatkowe punkty, jeśli pamiętasz o naładowaniu telefonu.", "No proszę, witaj kłopocie. Mów dalej, mam świetny odbiór."};
       pick(en, pol, 4);
     }
   } else if (any(presence, sizeof(presence)/sizeof(*presence))) {

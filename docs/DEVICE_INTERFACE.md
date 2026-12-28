@@ -39,7 +39,7 @@ Continuous conversation stops after approximately 20 seconds without detected sp
 
 ### Personality and local replies
 
-Use **Settings > Assistant > Conversation behavior > Style** to choose Friendly or Playful (default). Playful adds original, light computer-themed humor without explicit or offensive content. In Friendly mode greetings and acknowledgements are neutral, jokes remain harmless and teasing requests suggest Playful mode. Exact short English and Polish phrases for greetings, thanks, identity, mood, jokes, gentle roasts, compliments and presence are recognized after STT directly by the ESP32; normal questions go to the LLM. No original Spirit voice, dialogue or source code is used. TTS uses your configured LocalAI model and voice.
+Use **Settings > Assistant > Voice & behavior > Voice & profile** to choose Neutral or Playful (default on fresh installs). Playful adds original, light computer-themed humor without explicit or offensive content. In Neutral mode greetings and acknowledgements are neutral, jokes remain harmless and teasing requests suggest Playful mode. Exact short English and Polish phrases for greetings, thanks, identity, mood, jokes, gentle roasts, compliments, playful banter and presence are recognized after STT directly by the ESP32; normal questions go to the LLM. No original Spirit voice, dialogue or source code is used. Direct LocalAI uses the active profile voice: `alba` (Playful) or `marius` (Neutral) for Pocket TTS by default. Change these two IDs in Setup AP. The signed gateway uses its own voice.
 
 ## Controls
 
@@ -64,13 +64,12 @@ Each value is saved when leaving the current mode or returning Home.
 ### Assistant
 
 - Conversation language
-- Models (Setup AP): opens the setup portal for chat, vision, STT and TTS model selection in direct mode
-- Spoken replies (default ON) and Friendly / Playful personality
-- Continuous conversation (automatically stops on silence)
-- Automatic confirmation delay for a voice-requested frame
-- Standby timeout
+- Chat model: tap to cycle through saved chat IDs.
+- **Models & setup**: tap Chat or Vision to cycle independently, refresh installed IDs, or open Setup AP to edit favorites. Up to eight IDs per role are saved, including the active one. If the last installed list is valid, unavailable saved IDs are skipped.
+- **Voice & behavior**: continuous conversation, frame confirmation delay and standby timeout.
+- **Voice & profile** (inside Voice & behavior): Spoken replies, profile/voice switching, **Test speaker (tone)** without the network, and **Test selected voice** using LocalAI. The last audio diagnostic remains visible on this page.
 
-The temporary web portal includes **Detect LocalAI / load models** and separate chat, vision, STT, TTS and voice fields. The compatibility gateway retains the older model selector.
+The temporary web portal includes **Detect LocalAI / load models** and separate chat, vision, STT, TTS, saved-model and two voice fields. The favorites fields accept comma-separated exact IDs or selection from discovery. The compatibility gateway retains the older model selector.
 
 ### Network and health
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.5
+
+- added saved chat and vision model lists (up to eight IDs per role) in the existing Setup AP, with touchscreen cycling and installed-list refresh;
+- added a dedicated Models screen and a Voice & profile screen, with persistent Playful (Pocket TTS `alba`) and Neutral (`marius`) voice/personality profiles;
+- extended the original witty, cheeky replies and prompt, without copying third-party voices or recordings;
+- removed stale model-discovery gating of TTS, added speech endpoint fallback for HTTP 404/405, and retained playback errors on the Voice & profile screen;
+- accepted bounded PCM16/24/32 and float32 WAV files, including compatible extensible WAV, duplicated mono into both I2S output slots, and drained the speaker before muting;
+- added a local offline speaker tone and a separate LocalAI voice test; retained V1.1 amplifier polarity and all microphone and camera pins;
+- migrated saved settings without clearing NVS, preserved existing selected models and custom voices, and kept all website assets, partitions, dependencies and the Cloudflare build command unchanged.
+
 ## 0.8.4
 
 - enabled spoken replies by default with a persistent touchscreen and Setup AP switch; volume zero skips TTS;

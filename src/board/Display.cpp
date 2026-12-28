@@ -473,14 +473,27 @@ void Display::showAssistantSettings(const UiAssistantState& assistant) {
   screen_ = UiScreen::AssistantSettings;
   assistant_ = assistant;
   drawBackground();
-  drawHeader("ASSISTANT", "Large settings: language and model", true);
-  drawButton(10, 54, 220, 78, "Language", ICON_LANGUAGE, true, false,
+  drawHeader("ASSISTANT", "Tap a model to cycle", true);
+  drawButton(10, 48, 220, 48, "Language", ICON_LANGUAGE, true, false,
              assistant.language);
-  drawButton(10, 141, 220, 78,
-             assistant.directBackend ? "Models (Setup AP)" : "AI model",
-             ICON_MODEL, true, false, assistant.model);
-  drawButton(10, 228, 220, 48, "Conversation behavior", ICON_NEXT, true,
-             false, "Listening, camera and standby");
+  drawModelButton(10, 100, 220, 56, "Chat model", ICON_MODEL, assistant.model);
+  drawButton(10, 160, 220, 48, assistant.directBackend ? "Models & setup" : "Setup AP",
+             ICON_NEXT, true, false, assistant.directBackend ? "Chat / vision favorites" : "Gateway settings");
+  drawButton(10, 212, 220, 48, "Voice & behavior", ICON_NEXT, true,
+             false, "Voice profile and listening");
+  drawWrapped(assistant.modelNotice, 12, 265, 216, 18, kMuted, 1, kBgBottom);
+}
+
+void Display::showModelSettings(const UiAssistantState& assistant) {
+  screen_ = UiScreen::ModelSettings;
+  assistant_ = assistant;
+  drawBackground();
+  drawHeader("MODELS", "Tap to select next saved ID", true);
+  drawModelButton(10, 48, 220, 52, "Chat model", ICON_MODEL, assistant.model);
+  drawModelButton(10, 104, 220, 52, "Vision model", ICON_CAMERA, assistant.visionModel);
+  drawButton(10, 160, 220, 42, "Refresh installed list", ICON_WIFI);
+  drawButton(10, 206, 220, 42, "Edit favorites (Setup AP)", ICON_NEXT);
+  drawWrapped(assistant.modelNotice, 12, 253, 216, 27, kMuted, 1, kBgBottom);
 }
 
 void Display::showBehaviorSettings(const UiAssistantState& assistant) {
@@ -488,22 +501,34 @@ void Display::showBehaviorSettings(const UiAssistantState& assistant) {
   assistant_ = assistant;
   drawBackground();
   drawHeader("BEHAVIOR", "Tap a large row to change it", true);
-  drawButton(10, 49, 220, 42,
-             assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
-             ICON_VOLUME, true, assistant.spokenReplies);
-  drawButton(10, 95, 220, 42,
-             assistant.playfulPersonality ? "Style: Playful" : "Style: Friendly",
-             ICON_AI, true, assistant.playfulPersonality);
-  drawButton(10, 141, 220, 42,
+  drawButton(10, 49, 220, 52, "Voice & profile", ICON_VOLUME, true, false,
+             assistant.playfulPersonality ? "Playful / feminine" : "Neutral");
+  drawButton(10, 107, 220, 48,
              assistant.continuousConversation ? "Continuous: ON" : "Continuous: OFF",
              ICON_MIC, true, assistant.continuousConversation);
-  drawButton(10, 187, 220, 42,
+  drawButton(10, 161, 220, 48,
              assistant.visionAutoApply ? "Vision auto-apply: ON" : "Vision auto-apply: OFF",
              ICON_CAMERA, true, assistant.visionAutoApply);
   const String standby = assistant.standbyMinutes == 0
                              ? String("Off")
                              : String(assistant.standbyMinutes) + " min";
-  drawButton(10, 233, 220, 42, "Standby: " + standby, ICON_SLEEP, true, false);
+  drawButton(10, 215, 220, 48, "Standby: " + standby, ICON_SLEEP, true, false);
+}
+
+void Display::showSpeechSettings(const UiAssistantState& assistant) {
+  screen_ = UiScreen::SpeechSettings;
+  assistant_ = assistant;
+  drawBackground();
+  drawHeader("VOICE PROFILE", "Speech and speaker tests", true);
+  drawButton(10, 48, 220, 39,
+             assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
+             ICON_VOLUME, true, assistant.spokenReplies);
+  drawButton(10, 91, 220, 50, assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
+             ICON_AI, true, assistant.playfulPersonality, assistant.activeVoice);
+  drawButton(10, 145, 220, 39, "Test speaker (tone)", ICON_VOLUME);
+  drawButton(10, 188, 220, 39, "Test selected voice", ICON_MIC);
+  drawCard(10, 231, 220, 45, kSurface, kBorder, 8);
+  drawWrapped(assistant.speechNotice, 16, 236, 208, 35, kText, 1, kSurface);
 }
 
 void Display::showNetworkSettings(const String& localIp, const String& gateway,
@@ -920,6 +945,40 @@ void Display::drawButton(const int x, const int y, const int w, const int h,
   }
 }
 
+void Display::drawModelButton(const int x, const int y, const int w,
+                              const int h, const String& label,
+                              const uint8_t icon, const String& model) {
+  drawCard(x, y, w, h, kSurface, kBorder, 12);
+  drawIcon(icon, x + 24, y + h / 2, kAccent, 1);
+  gfx.setFont(&fonts::Font0);
+  gfx.setTextSize(1);
+  gfx.setTextColor(kText, kSurface);
+  const int left = x + 44;
+  const int width = w - 52;
+  gfx.setCursor(left, y + 6);
+  gfx.print(label);
+  const String safe = displaySafe(model);
+  gfx.setTextColor(kMuted, kSurface);
+  const int lineHeight = gfx.fontHeight() + 2;
+  size_t start = 0;
+  // Model IDs are often long strings without spaces. Wrap by measured width.
+  for (int line = 0; line < 3 && start < safe.length(); ++line) {
+    size_t end = start;
+    while (end < safe.length() && gfx.textWidth(safe.substring(start, end + 1)) <= width) ++end;
+    if (end == start) break;
+    String shown = safe.substring(start, end);
+    if (line == 2 && end < safe.length()) {
+      while (shown.length() && gfx.textWidth(shown + "...") > width) {
+        shown.remove(shown.length() - 1);
+      }
+      shown += "...";
+    }
+    gfx.setCursor(left, y + 6 + (line + 1) * lineHeight);
+    gfx.print(shown);
+    start = end;
+  }
+}
+
 void Display::drawPresetButton(const int x, const int y, const int w,
                                const int h, const String& label,
                                const bool selected,
@@ -1310,16 +1369,28 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 10, 145, 220, 79)) return UiAction::OpenNetworkSettings;
       break;
     case UiScreen::AssistantSettings:
-      if (inside(x, y, 10, 54, 220, 78)) return UiAction::ToggleLanguage;
-      if (inside(x, y, 10, 141, 220, 78)) return UiAction::NextModel;
-      if (inside(x, y, 10, 228, 220, 48)) return UiAction::OpenBehaviorSettings;
+      if (inside(x, y, 10, 48, 220, 48)) return UiAction::ToggleLanguage;
+      if (inside(x, y, 10, 100, 220, 56)) return UiAction::NextModel;
+      if (inside(x, y, 10, 160, 220, 48)) return UiAction::OpenModelSettings;
+      if (inside(x, y, 10, 212, 220, 48)) return UiAction::OpenBehaviorSettings;
+      break;
+    case UiScreen::ModelSettings:
+      if (inside(x, y, 10, 48, 220, 52)) return UiAction::NextModel;
+      if (inside(x, y, 10, 104, 220, 52)) return UiAction::NextVisionModel;
+      if (inside(x, y, 10, 160, 220, 42)) return UiAction::RefreshModelList;
+      if (inside(x, y, 10, 206, 220, 42)) return UiAction::OpenPortal;
       break;
     case UiScreen::BehaviorSettings:
-      if (inside(x, y, 10, 49, 220, 42)) return UiAction::ToggleSpokenReplies;
-      if (inside(x, y, 10, 95, 220, 42)) return UiAction::TogglePersonality;
-      if (inside(x, y, 10, 141, 220, 42)) return UiAction::ToggleContinuous;
-      if (inside(x, y, 10, 187, 220, 42)) return UiAction::ToggleVisionAutoApply;
-      if (inside(x, y, 10, 233, 220, 42)) return UiAction::CycleStandby;
+      if (inside(x, y, 10, 49, 220, 52)) return UiAction::OpenSpeechSettings;
+      if (inside(x, y, 10, 107, 220, 48)) return UiAction::ToggleContinuous;
+      if (inside(x, y, 10, 161, 220, 48)) return UiAction::ToggleVisionAutoApply;
+      if (inside(x, y, 10, 215, 220, 48)) return UiAction::CycleStandby;
+      break;
+    case UiScreen::SpeechSettings:
+      if (inside(x, y, 10, 48, 220, 39)) return UiAction::ToggleSpokenReplies;
+      if (inside(x, y, 10, 91, 220, 50)) return UiAction::TogglePersonality;
+      if (inside(x, y, 10, 145, 220, 39)) return UiAction::TestSpeaker;
+      if (inside(x, y, 10, 188, 220, 39)) return UiAction::TestSpeech;
       break;
     case UiScreen::NetworkSettings:
       if (inside(x, y, 10, 200, 220, 35)) return UiAction::RefreshHealth;

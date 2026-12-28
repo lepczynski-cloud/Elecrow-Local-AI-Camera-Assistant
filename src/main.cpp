@@ -36,6 +36,8 @@ LocalAiClient localAi;
 
 UiServiceState services;
 UiControlState controls;
+String modelNotice = "Add favorites in Setup AP";
+String speechNotice = "Test tone, then test voice.";
 
 bool settingsReady = false;
 bool clientReady = false;
@@ -137,6 +139,10 @@ UiAssistantState assistantUiState() {
   const DeviceSettings& settings = settingsStore.current();
   UiAssistantState state;
   state.model = settings.aiModel;
+  state.visionModel = settings.visionModel;
+  state.activeVoice = settings.usesLocalAi() ? settings.activeTtsVoice() : String("Gateway voice");
+  state.modelNotice = modelNotice;
+  state.speechNotice = speechNotice;
   state.directBackend = settings.usesLocalAi();
   state.language = assistantLanguageName(settings.assistantLanguage);
   state.spokenReplies = settings.spokenReplies;
@@ -447,12 +453,18 @@ void audioLevelCallback(void*, const uint8_t levelPercent,
 
 bool playAudioId(const String& audioId, bool& interrupted) {
   interrupted = false;
-  if (!spokenRepliesEnabled() || audioId.length() == 0) return true;
+  if (!spokenRepliesEnabled()) return true;
+  if (!audioId.length()) {
+    services.ttsCheck = true;
+    speechNotice = "TTS returned no audio ID.";
+    return false;
+  }
   OwnedBuffer speech;
   String error;
   if (!localAi.downloadAudio(audioId, speech, error)) {
     Serial.println("[audio] download failed: " + error);
     services.ttsCheck = true;
+    speechNotice = "Download: " + error;
     services.diagnostic = "TTS audio download failed";
     return false;
   }
@@ -461,19 +473,24 @@ bool playAudioId(const String& audioId, bool& interrupted) {
                                   userCancelCallback, nullptr, interrupted)) {
     Serial.println("[audio] playback failed: " + error);
     services.ttsCheck = true;
+    speechNotice = "Playback: " + error;
     services.diagnostic = "TTS playback failed";
     return false;
   }
   services.ttsCheck = false;
+  services.tts = true;
+  speechNotice = interrupted ? "Playback stopped." : "Audio sent to speaker.";
   return true;
 }
 
 bool speakText(const String& text, bool& interrupted) {
   interrupted = false;
   if (!spokenRepliesEnabled() || controls.volume == 0 || text.length() == 0) return true;
-  if (!services.tts) {
+  // Model discovery is advisory. A stale list must not suppress a valid speech
+  // request (e.g. a model installed after the last health check).
+  if (!clientReady || WiFi.status() != WL_CONNECTED) {
     services.ttsCheck = true;
-    services.diagnostic = "TTS model is not listed. Text remains available.";
+    speechNotice = "TTS: Wi-Fi/API not ready.";
     return false;
   }
   // The text is already visible. Keep long LLM outputs from violating the
@@ -490,6 +507,7 @@ bool speakText(const String& text, bool& interrupted) {
   if (!localAi.synthesize(speech, languageCode(), false, audioId, error)) {
     Serial.println("[audio] local TTS unavailable: " + error);
     services.ttsCheck = true;
+    speechNotice = "TTS: " + error;
     services.diagnostic = "TTS request failed. Check model and voice.";
     return false;
   }
@@ -531,7 +549,7 @@ void presentAssistantResponse(const AssistantResponse& response,
   lastConversationKind = kind;
   const bool isVoice = kind == ConversationKind::Voice;
   // Never wait for TTS generation or playback before displaying the answer.
-  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(response.transcript, response.text,
                            isVoice ? "Ask again" : "New view",
                            willSpeak ? "Preparing speech..." : "Local AI answer");
@@ -550,7 +568,7 @@ void presentAssistantResponse(const AssistantResponse& response,
 
 void presentLocalVoiceResult(const String& transcript, const String& answer) {
   lastConversationKind = ConversationKind::Voice;
-  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(transcript, answer, "Ask again", "On-device reply");
   display.setConversationStatus(willSpeak ? "Preparing speech..." : "On-device reply",
                                 voiceSessionActive);
@@ -624,10 +642,10 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
                            : app_config::VOICE_PROMPT;
-  if (!hasImage && settingsStore.current().playfulPersonality) {
+  if (settingsStore.current().playfulPersonality) {
     prompt += app_config::PLAYFUL_PROMPT;
   }
-  if (polishLanguage()) prompt += " Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
+  if (polishLanguage() && settingsStore.current().playfulPersonality) prompt += " Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
   AssistantResponse response;
   String error;
   const uint32_t started = millis();
@@ -802,12 +820,13 @@ void startVoiceConversation(const bool playGreeting) {
   lastConversationKind = ConversationKind::Voice;
   if (playGreeting) {
     const String greeting = greetingText();
-    const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+    const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
     display.showConversation("", greeting, "Ask again",
                              willSpeak ? "Preparing greeting..." : "Ready for your question");
     display.setConversationStatus(willSpeak ? "Preparing greeting..." : "Ready for your question", true);
     bool interrupted = false;
-    speakText(greeting, interrupted);
+    const bool speechOk = speakText(greeting, interrupted);
+    if (!speechOk) display.setConversationStatus("TTS check | Ready to listen", true);
     if (interrupted) {
       stopVoiceSession();
       busy = false;
@@ -840,8 +859,8 @@ void finishIdleVoiceSession() {
   stopVoiceSession();
   display.setConversationStatus("Mic off | I'm nearby", false);
   bool interrupted = false;
-  speakText(idleFarewell(), interrupted);
-  display.setConversationStatus("Mic off | I'm nearby", false);
+  const bool speechOk = speakText(idleFarewell(), interrupted);
+  display.setConversationStatus(speechOk ? "Mic off | I'm nearby" : "Mic off | TTS check", false);
   busy = false;
   noteInteraction();
 }
@@ -1051,6 +1070,35 @@ void cycleModel() {
       current.visionAutoApply, current.standbyMinutes);
 }
 
+void cycleSavedModel(const bool vision) {
+  const DeviceSettings& current = settingsStore.current();
+  const String active = vision ? current.visionModel : current.aiModel;
+  const String list = vision ? current.visionFavorites : current.chatFavorites;
+  String next = active;
+  const bool checkInstalled = localAi.hasModelList() && gatewayReady && WiFi.status() == WL_CONNECTED;
+  for (uint8_t step = 1; step < DeviceSettingsStore::MAX_SAVED_MODELS; ++step) {
+    const String candidate = DeviceSettingsStore::nextSavedModel(list, active, step);
+    if (candidate == active) break;
+    if (!checkInstalled || localAi.isModelListed(candidate)) { next = candidate; break; }
+  }
+  if (next == active) {
+    modelNotice = "No other saved model. Edit in Setup AP or refresh.";
+    return;
+  }
+  String error;
+  if (!settingsStore.saveModelSelection(vision, next, error)) {
+    modelNotice = error;
+    return;
+  }
+  if (vision) services.visionCheck = false;
+  else services.chatCheck = false;
+  clientReady = localAi.begin(settingsStore.current(), error);
+  gatewayReady = false;
+  const bool online = refreshGateway(false);
+  const bool listed = vision ? services.vision : services.ai;
+  modelNotice = online && listed ? "Selected and saved" : "Saved; check model / API";
+}
+
 void cycleStandbyTimeout() {
   static constexpr uint8_t values[] = {0, 1, 2, 5, 10};
   static constexpr size_t valueCount = sizeof(values) / sizeof(values[0]);
@@ -1088,6 +1136,8 @@ uint8_t primaryScreenIndex(const UiScreen screen) {
     case UiScreen::Settings:
     case UiScreen::AssistantSettings:
     case UiScreen::BehaviorSettings:
+    case UiScreen::ModelSettings:
+    case UiScreen::SpeechSettings:
     case UiScreen::NetworkSettings:
       return 3;
     default:
@@ -1156,6 +1206,10 @@ void handleBackAction() {
     case UiScreen::Rgb:
       display.showControlsLights(controls, services);
       break;
+    case UiScreen::SpeechSettings:
+      display.showBehaviorSettings(assistantUiState());
+      break;
+    case UiScreen::ModelSettings:
     case UiScreen::BehaviorSettings:
       display.showAssistantSettings(assistantUiState());
       break;
@@ -1309,14 +1363,58 @@ void processUiAction(const UiAction action) {
       display.showAssistantSettings(assistantUiState());
       break;
     }
-    case UiAction::NextModel:
-      if (settingsStore.current().usesLocalAi()) {
-        runConfigPortal("Select installed LocalAI models");
-      } else {
-        cycleModel();
-        display.showAssistantSettings(assistantUiState());
-      }
+    case UiAction::OpenModelSettings:
+      if (settingsStore.current().usesLocalAi()) display.showModelSettings(assistantUiState());
+      else runConfigPortal("Gateway configuration");
       break;
+    case UiAction::OpenSpeechSettings:
+      display.showSpeechSettings(assistantUiState());
+      break;
+    case UiAction::NextModel:
+    case UiAction::NextVisionModel: {
+      const bool modelPage = display.screen() == UiScreen::ModelSettings;
+      if (settingsStore.current().usesLocalAi()) cycleSavedModel(action == UiAction::NextVisionModel);
+      else cycleModel();
+      if (modelPage) display.showModelSettings(assistantUiState());
+      else display.showAssistantSettings(assistantUiState());
+      break;
+    }
+    case UiAction::RefreshModelList:
+      display.showBusy("MODELS", "Refreshing installed IDs...");
+      modelNotice = refreshGateway(false) ? "Installed list refreshed" : "API unavailable; saved IDs kept";
+      display.showModelSettings(assistantUiState());
+      break;
+    case UiAction::TestSpeaker: {
+      stopVoiceSession();
+      busy = true;
+      String error;
+      display.showBusy("SPEAKER TEST", "Playing a short local tone...");
+      const bool ok = audio.playTestTone(error);
+      speechNotice = ok ? "Tone sent. Did you hear it?" : "Tone: " + error;
+      busy = false;
+      noteInteraction();
+      display.showSpeechSettings(assistantUiState());
+      break;
+    }
+    case UiAction::TestSpeech: {
+      stopVoiceSession();
+      if (!spokenRepliesEnabled() || controls.volume == 0) {
+        speechNotice = "Enable spoken replies and raise volume.";
+      } else {
+        busy = true;
+        display.showBusy("VOICE TEST", "Requesting selected TTS voice...");
+        bool interrupted = false;
+        const String test = polishLanguage() ? String("To jest test głosu.")
+            : settingsStore.current().playfulPersonality
+                ? String("Hello there. Nice to finally be heard.")
+                : String("Hello. This is a voice test.");
+        speakText(test, interrupted);
+        busy = false;
+        noteInteraction();
+      }
+      display.showSpeechSettings(assistantUiState());
+      break;
+    }
     case UiAction::ToggleSpokenReplies:
     case UiAction::TogglePersonality: {
       const DeviceSettings& current = settingsStore.current();
@@ -1329,11 +1427,13 @@ void processUiAction(const UiAction action) {
         showRecoverableError(error);
         break;
       }
+      localAi.applyVoiceProfile(playful);
+      speechNotice = spoken ? "Test the selected voice." : "Spoken replies disabled.";
       if (display.screen() == UiScreen::Voice) {
         display.showVoice(services, includeCameraInVoice, false,
                           spoken ? "Spoken answers enabled" : "Text answers only", spoken);
       } else {
-        display.showBehaviorSettings(assistantUiState());
+        display.showSpeechSettings(assistantUiState());
       }
       break;
     }

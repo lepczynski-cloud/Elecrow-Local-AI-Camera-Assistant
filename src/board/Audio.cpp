@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 
 #include <esp_heap_caps.h>
@@ -66,59 +67,76 @@ struct WavPcmInfo {
   uint16_t channels = 0;
   uint32_t sampleRate = 0;
   uint16_t blockAlign = 0;
+  uint16_t bits = 0;
+  uint16_t format = 0;
 };
 
+// Parse bounded, already downloaded WAV files. LocalAI backends may emit
+// PCM16, PCM24, PCM32, IEEE float32 or WAVE_FORMAT_EXTENSIBLE.
 bool isSafePcmWav(const uint8_t* wav, const size_t size,
                   WavPcmInfo* info = nullptr) {
-  if (wav == nullptr || size < kWavHeaderBytes) return false;
-  if (std::memcmp(wav, "RIFF", 4) != 0 ||
-      std::memcmp(wav + 8, "WAVE", 4) != 0) {
-    return false;
-  }
-
-  size_t offset = 12;
-  uint16_t channels = 0;
-  uint32_t sampleRate = 0;
-  uint16_t blockAlign = 0;
+  if (!wav || size < kWavHeaderBytes || std::memcmp(wav, "RIFF", 4) ||
+      std::memcmp(wav + 8, "WAVE", 4)) return false;
+  WavPcmInfo parsed;
   bool formatSeen = false;
+  size_t offset = 12;
   while (offset + 8 <= size) {
-    const uint32_t chunkSize = readLe32(wav + offset + 4);
+    const uint32_t declared = readLe32(wav + offset + 4);
     const size_t dataOffset = offset + 8;
+    const bool isData = std::memcmp(wav + offset, "data", 4) == 0;
+    // Some streaming WAV writers use an unknown-length data sentinel.
+    const size_t chunkSize = isData && declared == UINT32_MAX
+        ? size - dataOffset : static_cast<size_t>(declared);
     if (chunkSize > size - dataOffset) return false;
-
     if (std::memcmp(wav + offset, "fmt ", 4) == 0) {
-      if (chunkSize < 16 || readLe16(wav + dataOffset) != 1) return false;
-      channels = readLe16(wav + dataOffset + 2);
-      sampleRate = readLe32(wav + dataOffset + 4);
-      const uint32_t byteRate = readLe32(wav + dataOffset + 8);
-      blockAlign = readLe16(wav + dataOffset + 12);
-      const uint16_t bitsPerSample = readLe16(wav + dataOffset + 14);
-      if ((channels != 1 && channels != 2) || sampleRate < 8000 ||
-          sampleRate > 48000 || bitsPerSample != 16 ||
-          blockAlign != channels * 2U || byteRate != sampleRate * blockAlign) {
-        return false;
+      if (chunkSize < 16 || formatSeen) return false;
+      const uint8_t* fmt = wav + dataOffset;
+      parsed.format = readLe16(fmt);
+      parsed.channels = readLe16(fmt + 2);
+      parsed.sampleRate = readLe32(fmt + 4);
+      const uint32_t byteRate = readLe32(fmt + 8);
+      parsed.blockAlign = readLe16(fmt + 12);
+      parsed.bits = readLe16(fmt + 14);
+      if (parsed.format == 0xFFFE) {
+        static constexpr uint8_t guidTail[] = {0,0,0,0,0x10,0,0x80,0,0,0xAA,0,0x38,0x9B,0x71};
+        if (chunkSize < 40 || readLe16(fmt + 16) < 22 ||
+            readLe16(fmt + 18) != parsed.bits ||
+            std::memcmp(fmt + 26, guidTail, sizeof(guidTail))) return false;
+        parsed.format = readLe16(fmt + 24);
       }
+      if ((parsed.channels != 1 && parsed.channels != 2) ||
+          parsed.sampleRate < 8000 || parsed.sampleRate > 48000 ||
+          !((parsed.format == 1 && (parsed.bits == 16 || parsed.bits == 24 || parsed.bits == 32)) ||
+            (parsed.format == 3 && parsed.bits == 32)) ||
+          parsed.blockAlign != parsed.channels * (parsed.bits / 8U) ||
+          byteRate != parsed.sampleRate * parsed.blockAlign) return false;
       formatSeen = true;
-    } else if (std::memcmp(wav + offset, "data", 4) == 0) {
-      if (!formatSeen || chunkSize == 0 || (chunkSize % blockAlign) != 0) {
-        return false;
-      }
-      if (info != nullptr) {
-        info->dataOffset = dataOffset;
-        info->dataSize = chunkSize;
-        info->channels = channels;
-        info->sampleRate = sampleRate;
-        info->blockAlign = blockAlign;
-      }
+    } else if (isData) {
+      if (!formatSeen || chunkSize == 0 || chunkSize % parsed.blockAlign) return false;
+      parsed.dataOffset = dataOffset;
+      parsed.dataSize = chunkSize;
+      if (info) *info = parsed;
       return true;
     }
-
-    const size_t paddedSize = static_cast<size_t>(chunkSize) +
-                              static_cast<size_t>(chunkSize & 1U);
+    const size_t paddedSize = chunkSize + (chunkSize & 1U);
     if (paddedSize > size - dataOffset) return false;
     offset = dataOffset + paddedSize;
   }
   return false;
+}
+
+int16_t sampleAsPcm16(const uint8_t* sample, const WavPcmInfo& pcm) {
+  if (pcm.format == 3) {
+    const uint32_t raw = readLe32(sample);
+    float value;
+    std::memcpy(&value, &raw, sizeof(value));
+    if (!std::isfinite(value)) return 0;
+    value = std::max(-1.0F, std::min(1.0F, value));
+    return static_cast<int16_t>(value * (value < 0 ? 32768.0F : 32767.0F));
+  }
+  // PCM integer samples are signed little endian; the most significant
+  // 16 bits give a safe down-conversion from 24/32-bit PCM.
+  return static_cast<int16_t>(readLe16(sample + pcm.bits / 8U - 2U));
 }
 
 struct ChunkLevel {
@@ -152,7 +170,7 @@ AudioCaptureStats analyzePcm16(const uint8_t* wav, const size_t size,
                                const uint32_t speechMs) {
   AudioCaptureStats stats;
   WavPcmInfo pcm;
-  if (!isSafePcmWav(wav, size, &pcm)) return stats;
+  if (!isSafePcmWav(wav, size, &pcm) || pcm.bits != 16 || pcm.format != 1) return stats;
 
   const uint8_t* data = wav + pcm.dataOffset;
   const size_t sampleCount = pcm.dataSize / 2U;
@@ -435,78 +453,100 @@ bool Audio::playWavInterruptible(uint8_t* wav, const size_t size, String& error,
                                  AudioCancelCallback cancelCallback,
                                  void* callbackContext, bool& interrupted) {
   interrupted = false;
+  error = "";
+  cancelMicrophone();
   WavPcmInfo pcm;
-  if (size > app_config::MAX_WAV_DOWNLOAD_BYTES ||
-      !isSafePcmWav(wav, size, &pcm)) {
-    error = "The output WAV file is invalid.";
+  if (size > app_config::MAX_WAV_DOWNLOAD_BYTES || !isSafePcmWav(wav, size, &pcm)) {
+    error = "Unsupported or incomplete WAV (need PCM16/24/32 or float32).";
     return false;
   }
-
-  if (volumePercent_ < 100) {
-    for (size_t offset = pcm.dataOffset;
-         offset + 1 < pcm.dataOffset + pcm.dataSize; offset += 2) {
-      const int16_t sample = static_cast<int16_t>(
-          static_cast<uint16_t>(wav[offset]) |
-          (static_cast<uint16_t>(wav[offset + 1]) << 8U));
-      const int32_t scaled =
-          (static_cast<int32_t>(sample) * static_cast<int32_t>(volumePercent_)) /
-          100;
-      const int16_t output = static_cast<int16_t>(scaled);
-      wav[offset] = static_cast<uint8_t>(output & 0xFF);
-      wav[offset + 1] = static_cast<uint8_t>(
-          (static_cast<uint16_t>(output) >> 8U) & 0xFFU);
-    }
-  }
-
+  if (volumePercent_ == 0) { error = "Speaker volume is zero."; return false; }
   I2SClass speaker;
-  speaker.setPins(board::SPEAKER_BCLK, board::SPEAKER_LRCLK,
-                  board::SPEAKER_DATA);
-  const auto slotMode =
-      pcm.channels == 1 ? I2S_SLOT_MODE_MONO : I2S_SLOT_MODE_STEREO;
+  speaker.setPins(board::SPEAKER_BCLK, board::SPEAKER_LRCLK, board::SPEAKER_DATA);
+  // Always supply both I2S slots, including mono WAVs. This avoids a silent
+  // channel if the amplifier is strapped to the other slot.
   if (!speaker.begin(I2S_MODE_STD, pcm.sampleRate,
-                     I2S_DATA_BIT_WIDTH_16BIT, slotMode)) {
+                     I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
     error = "Cannot start the I2S speaker.";
     return false;
   }
-
-  Serial.printf(
-      "[audio] playing PCM WAV: rate=%u channels=%u bytes=%u volume=%u%%\n",
-      static_cast<unsigned>(pcm.sampleRate),
-      static_cast<unsigned>(pcm.channels),
-      static_cast<unsigned>(pcm.dataSize),
-      static_cast<unsigned>(volumePercent_));
+  Serial.printf("[audio] WAV rate=%u ch=%u bits=%u format=%u bytes=%u volume=%u%%\n",
+                static_cast<unsigned>(pcm.sampleRate), static_cast<unsigned>(pcm.channels),
+                static_cast<unsigned>(pcm.bits), static_cast<unsigned>(pcm.format),
+                static_cast<unsigned>(pcm.dataSize), static_cast<unsigned>(volumePercent_));
   power_.setSpeakerMuted(false);
-  delay(18);
-
-  size_t offset = pcm.dataOffset;
-  const size_t end = pcm.dataOffset + pcm.dataSize;
-  while (offset < end) {
+  delay(35);
+  int16_t stereo[512];
+  const size_t frames = pcm.dataSize / pcm.blockAlign;
+  size_t sent = 0;
+  uint32_t peak = 0;
+  while (sent < frames) {
     if (callbackCancelled(cancelCallback, callbackContext)) {
       interrupted = true;
-      Serial.println("[audio] playback interrupted by the user");
       break;
     }
-    size_t chunk = std::min<size_t>(1024, end - offset);
-    chunk -= chunk % pcm.blockAlign;
-    if (chunk == 0) break;
-    const size_t written = speaker.write(wav + offset, chunk);
-    if (written == 0) {
-      error = "The I2S speaker stopped accepting audio data.";
+    const size_t count = std::min<size_t>(256, frames - sent);
+    for (size_t i = 0; i < count; ++i) {
+      const uint8_t* frame = wav + pcm.dataOffset + (sent + i) * pcm.blockAlign;
+      const int32_t left = sampleAsPcm16(frame, pcm);
+      const int32_t right = pcm.channels == 1 ? left : sampleAsPcm16(frame + pcm.bits / 8U, pcm);
+      stereo[i * 2] = static_cast<int16_t>(left * volumePercent_ / 100);
+      stereo[i * 2 + 1] = static_cast<int16_t>(right * volumePercent_ / 100);
+      peak = std::max(peak, static_cast<uint32_t>(std::max(std::abs(left), std::abs(right))));
+    }
+    const size_t bytes = count * 2U * sizeof(int16_t);
+    if (speaker.write(reinterpret_cast<uint8_t*>(stereo), bytes) != bytes) {
+      error = "The I2S speaker could not write a complete audio block.";
       break;
     }
-    offset += written;
+    sent += count;
   }
-
+  // A blocking write queues DMA rather than necessarily finishing playback.
+  // Feed silence so the final samples drain before disabling the amplifier.
+  if (!interrupted && !error.length()) {
+    std::memset(stereo, 0, sizeof(stereo));
+    size_t tail = pcm.sampleRate / 5U;
+    while (tail) {
+      const size_t n = std::min<size_t>(256, tail);
+      if (speaker.write(reinterpret_cast<uint8_t*>(stereo), n * 4U) != n * 4U) {
+        error = "I2S drain failed.";
+        break;
+      }
+      tail -= n;
+    }
+    delay(50);
+  }
   const int playbackError = speaker.lastError();
-  delay(20);
   power_.setSpeakerMuted(true);
   speaker.end();
-  if (error.length() > 0) return false;
-  if (!interrupted && (playbackError != 0 || offset < end)) {
+  Serial.printf("[audio] output frames=%u/%u peak=%u interrupted=%d I2S=%d\n",
+                static_cast<unsigned>(sent), static_cast<unsigned>(frames),
+                static_cast<unsigned>(peak), interrupted, playbackError);
+  if (error.length()) return false;
+  if (!interrupted && (playbackError != 0 || sent != frames)) {
     error = "WAV playback failed with code " + String(playbackError) + ".";
     return false;
   }
+  if (!interrupted && peak == 0) { error = "WAV contains only silence."; return false; }
   return true;
+}
+
+bool Audio::playTestTone(String& error) {
+  // A quiet, short test tone needs no network and exercises the same output path.
+  constexpr size_t frames = app_config::AUDIO_SAMPLE_RATE / 2U;
+  OwnedBuffer wav;
+  auto* bytes = static_cast<uint8_t*>(heap_caps_malloc(
+      kWavHeaderBytes + frames * 2U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!bytes) bytes = static_cast<uint8_t*>(std::malloc(kWavHeaderBytes + frames * 2U));
+  if (!bytes) { error = "Not enough memory for speaker test."; return false; }
+  wav.reset(bytes, kWavHeaderBytes + frames * 2U);
+  writePcm16WavHeader(bytes, frames * 2U);
+  for (size_t i = 0; i < frames; ++i) {
+    const float fade = std::min(1.0F, std::min(i / 320.0F, (frames - 1U - i) / 320.0F));
+    const int16_t sample = static_cast<int16_t>(9000.0F * fade * sinf(6.2831853F * 660.0F * i / app_config::AUDIO_SAMPLE_RATE));
+    writeLe16(bytes + kWavHeaderBytes + i * 2U, static_cast<uint16_t>(sample));
+  }
+  return playWav(wav.data(), wav.size(), error);
 }
 
 bool Audio::playWav(uint8_t* wav, const size_t size, String& error) {

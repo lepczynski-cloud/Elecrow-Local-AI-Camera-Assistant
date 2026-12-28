@@ -2,7 +2,7 @@
 
 **Local Vision** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.8.4**
+Current release: **v0.8.5**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -46,7 +46,9 @@ This repository contains only the device firmware, its temporary setup portal, t
 - general voice questions without an image
 - spoken answers enabled by default when a compatible TTS model is available, with a saved touchscreen mute toggle
 - the previous answer remains visible while listening for a follow-up; the microphone closes after about 20 seconds without detected speech
-- Friendly and Playful personalities, with original on-device greetings, jokes and gentle teasing in English and Polish
+- Neutral and Playful voice/personality profiles, with original on-device greetings, jokes and gentle teasing in English and Polish
+- Saved chat and vision model favorites, selectable on the touchscreen
+- Separate offline speaker-tone and LocalAI voice tests
 - display text before synthesizing speech, with bounded LocalAI chat retries and separate chat, vision and voice status
 - touch controls for screen brightness, volume, white camera light and RGB light
 - English and Polish assistant modes
@@ -181,7 +183,7 @@ Open **Models** in the LocalAI web interface and install:
 | Vision | `moondream2-20250414` |
 | Speech-to-text | `whisper-1` |
 | Text-to-speech | `pocket-tts` |
-| Pocket TTS voice | `alba` |
+| Pocket TTS voices | `alba` (Playful), `marius` (Neutral) |
 
 These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` is a voice name, not a separate model.
 
@@ -214,7 +216,7 @@ The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080`
 7. Select **LocalAI direct**.
 8. Enter the server private IPv4 address and port `8080`.
 9. Enter the optional LocalAI API key (leave it empty if authentication is disabled). Tap **Detect LocalAI / load models** to test the connection from the camera itself and populate the installed model lists. Successful discovery selects LocalAI direct in the form, but does not save anything until you confirm.
-10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Enter a supported TTS voice, such as `alba` for Pocket TTS.
+10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Add favorite chat and vision IDs from the installed lists (up to eight per role, including the selected ID). Enter supported voices for both profiles, such as `alba` and `marius` for Pocket TTS.
 11. If the camera is not connected to its saved Wi-Fi yet, enter the model IDs manually, save, then reopen Setup AP to discover models. Optionally edit the device name, AP name and AP password.
 12. Select **Save and restart**. On the camera, open **Settings > Network + health > Check services**. The API connection and the four model names are checked independently using `/v1/models`.
 
@@ -232,11 +234,21 @@ The easiest complete voice setup is English because the documented Pocket TTS ex
 
 ### Voice, personality and quick replies
 
-Open **Voice > Start conversation**. Audio output is enabled by default; tap **Spoken replies: ON/OFF** on the Voice screen to switch between voice and text-only answers. The same saved setting is available under **Settings > Assistant > Conversation behavior** and in Setup AP. Volume zero also skips speech synthesis. The microphone is not started automatically at boot.
+Open **Voice > Start conversation**. Audio output is enabled by default; tap **Spoken replies: ON/OFF** on the Voice screen to switch between voice and text-only answers. The same saved setting is available under **Settings > Assistant > Voice & behavior > Voice & profile** and in Setup AP. Volume zero also skips speech synthesis. The microphone is not started automatically at boot.
 
 The answer appears as soon as LocalAI returns its final text, before TTS is requested. In continuous mode, a small status line shows when the mic is on, recording, transcribing or preparing speech. After about 20 seconds without detected speech, the device closes the mic and, if audio is enabled and TTS works, says it will be nearby. The last answer stays on screen until the next answer or standby. Tap **Ask again** to start a new listening session. A touch or BOOT stops active recording or playback; in-flight HTTP requests are still synchronous and may need to finish first.
 
-**Style: Playful** is enabled by default and adds gentle sarcasm and cheeky, non-explicit computer wordplay. Choose **Style: Friendly** in Conversation behavior for neutral responses. Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?` or `You are cute` (Polish equivalents: `Cześć`, `Opowiedz mi żart`, `Dogryź mi`, `Jak się masz?`, `Jesteś urocza`). These complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. The default English voice is the built-in Pocket TTS voice `alba`; no third-party device voice or recordings are bundled.
+**Profile: Playful** is enabled by default for new installations. It pairs the built-in Pocket TTS voice `alba` with warm, witty, gently sarcastic replies and occasional non-explicit flirting when invited. **Neutral** uses `marius` and a straightforward response style. Tap the profile row in **Settings > Assistant > Voice & behavior > Voice & profile** to switch. Existing installations retain their saved personality choice and custom voice; both voice IDs can be changed independently in Setup AP. Other TTS backends require their own compatible voices. The compatibility gateway controls its own voice.
+
+Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?`, `Flirt with me` or `You are cute` (Polish equivalents: `Cześć`, `Opowiedz mi żart`, `Dogryź mi`, `Jak się masz?`, `Jesteś urocza`). These complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. No third-party voice recordings are bundled.
+
+### Switch saved models without restarting
+
+In the camera's temporary Setup AP web portal, use **Detect LocalAI / load models**, then add installed IDs to **Saved chat models** and **Saved vision models** (or enter comma-separated IDs manually). Save and restart once. Tap **Chat model** in Assistant or tap either role under **Models & setup** to cycle through saved IDs. A successful installed-model check lets the camera skip missing IDs; if the API is unavailable, the saved list remains usable. Use **Refresh installed list** after installing new models. The list does not guarantee that a model supports a given role.
+
+### Diagnose missing sound
+
+In **Settings > Assistant > Voice & behavior > Voice & profile**, first tap **Test speaker (tone)**. It plays a short generated WAV without LocalAI. Then enable Spoken replies, raise the speaker volume and tap **Test selected voice** to request a short spoken sentence from LocalAI. A successful software playback does not prove that the physical speaker produced sound. If the tone works but the voice fails, check the TTS model, selected voice and LocalAI logs. If neither is audible, check the physical speaker connection and the serial audio diagnostics. The detailed API test is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md#diagnose-speech-output).
 
 Fresh installations default to the documented Gemma chat example and Moondream vision example. Existing installations retain their saved model IDs. If your shared server already uses `gemma-4-e2b-it`, select that exact ID for Chat instead of the quantized example. Choose a compatible vision model separately.
 
