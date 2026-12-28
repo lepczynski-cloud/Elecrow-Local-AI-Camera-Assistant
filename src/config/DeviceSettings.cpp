@@ -536,6 +536,34 @@ bool DeviceSettingsStore::saveAssistantPreferences(
   return true;
 }
 
+// Only spoken startup remarks persist their rotation, at most one small
+// NVS write per boot. Versioned keys keep future pool changes independent.
+static const char* bootReplyKey(const bool playful, const AssistantLanguage language) {
+  const bool polish = language == AssistantLanguage::Polish;
+  return playful ? (polish ? "bp_pl_v1" : "bp_en_v1")
+                 : (polish ? "bn_pl_v1" : "bn_en_v1");
+}
+
+uint32_t DeviceSettingsStore::loadBootReplyHistory(const bool playful,
+                                                  const AssistantLanguage language) const {
+  Preferences preferences;
+  if (!preferences.begin(kNamespace, true)) return 0xFF000000U;
+  const uint32_t history = preferences.getUInt(
+      bootReplyKey(playful, language), 0xFF000000U);
+  preferences.end();
+  return history;
+}
+
+bool DeviceSettingsStore::saveBootReplyHistory(const bool playful,
+                                               const AssistantLanguage language,
+                                               const uint32_t history) {
+  Preferences preferences;
+  if (!preferences.begin(kNamespace, false)) return false;
+  const bool ok = preferences.putUInt(bootReplyKey(playful, language), history) == sizeof(history);
+  preferences.end();
+  return ok;
+}
+
 bool DeviceSettingsStore::saveEventRemarks(const bool enabled, String& error) {
   Preferences preferences;
   if (!preferences.begin(kNamespace, false)) { error = "Cannot open assistant preferences."; return false; }

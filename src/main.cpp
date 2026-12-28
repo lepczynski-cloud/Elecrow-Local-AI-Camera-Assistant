@@ -553,14 +553,22 @@ void processRemark() {
       !settings.spokenReplies || !controls.volume || !gatewayReady || !services.tts ||
       services.ttsCheck || WiFi.status() != WL_CONNECTED ||
       (pendingRemark != PersonalityEvent::Boot && !settings.playfulPersonality)) return;
-  const String line = eventText(pendingRemark);
+  const bool boot = pendingRemark == PersonalityEvent::Boot;
+  const bool playful = settings.playfulPersonality;
+  uint32_t bootHistory = boot ? settingsStore.loadBootReplyHistory(playful, settings.assistantLanguage) : 0U;
+  const String line = boot
+      ? bootPersonalityLine(settings.assistantLanguage, playful, esp_random(), bootHistory)
+      : eventText(pendingRemark);
   if (!line.length()) return;
   busy = true;
   bool interrupted = false;
   Serial.println("[voice] automatic remark");
   // Shorter socket inactivity timeout for incidental comments; ordinary speech
   // retains the existing timeout. VoiceDesign may need longer on first load.
-  speakText(line, interrupted, pendingRemark == PersonalityEvent::Boot ? 0 : 12000);
+  const bool spoken = speakText(line, interrupted, boot ? 0 : 12000);
+  if (boot && spoken && !settingsStore.saveBootReplyHistory(playful, settings.assistantLanguage, bootHistory)) {
+    Serial.println("[voice] could not persist startup reply history");
+  }
   busy = false;
   lastRemarkAt = millis();
   remarkSpokenBefore = true;

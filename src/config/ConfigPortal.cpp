@@ -612,7 +612,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   modelField("tts_play_model", "Playful English TTS model", settings.playfulTtsModel);
   modelField("tts_pl_model", "Polish TTS model (both profiles)", settings.polishTtsModel);
   body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT and Pocket TTS for English speech.</p>");
-  body += F("<label for='tts_voice'>Playful English voice (Pocket TTS: eponine)</label>");
+  body += F("<label for='tts_voice'>Playful English voice (Pocket TTS: eponine, azelma, cosette)</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
           htmlEscape(settings.ttsVoice) + "'>";
   body += F("<label for='tts_neutral'>Neutral English voice (Pocket TTS: alba)</label>");
@@ -621,7 +621,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
   body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
           htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original style description. For Polish, install a Polish model such as piper-pl-gosia (see repository instructions). Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
+  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original warm, playful voice description. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish, install a Polish model such as piper-pl-gosia (see repository instructions). Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");

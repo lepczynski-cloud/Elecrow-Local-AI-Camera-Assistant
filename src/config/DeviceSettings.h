@@ -123,6 +123,8 @@ class DeviceSettingsStore {
                                uint8_t step);
   static constexpr uint8_t MAX_SAVED_MODELS = 8;
 
+  uint32_t loadBootReplyHistory(bool playful, AssistantLanguage language) const;
+  bool saveBootReplyHistory(bool playful, AssistantLanguage language, uint32_t history);
   bool saveEventRemarks(bool enabled, String& error);
   bool saveSpeechPreferences(bool spokenReplies, bool playfulPersonality,
                              String& error);

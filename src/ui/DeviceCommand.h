@@ -37,6 +37,11 @@ enum class PersonalityEvent : uint8_t {
 String personalityLine(PersonalityEvent event, AssistantLanguage language,
                        bool playful, uint32_t variant);
 
+// Boot-only history is persisted by the caller after successful playback.
+// Initial value 0xFF000000 means an empty history; no other pool writes NVS.
+String bootPersonalityLine(AssistantLanguage language, bool playful,
+                           uint32_t variant, uint32_t& history);
+
 // Exact short phrases only; no model inference, hardware side effects or vision.
 bool quickAssistantReply(const String& transcript, AssistantLanguage language,
                          bool playful, uint32_t variant, String& answer);

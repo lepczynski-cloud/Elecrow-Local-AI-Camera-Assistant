@@ -323,17 +323,44 @@ bool isStopConversationIntent(const String& transcript) {
 
 namespace {
 struct BilingualLine { const char* en; const char* pl; };
-// Immutable text in flash. Prevent immediate repetition of a line from the
-// same pool while retaining randomized selection, without allocating a list.
+// Each pool owns a shuffled bag. A line is selected only once per cycle,
+// and the first line of the next cycle cannot repeat the previous one.
+// A packed 24-bit remaining mask and 8-bit last index also allow the boot
+// pool to survive restarts with a single optional NVS word.
+constexpr uint32_t kEmptyRotation = 0xFF000000U;
 template <size_t N>
-String selectLine(const BilingualLine (&lines)[N], bool polish, uint32_t variant) {
-  static const BilingualLine* previousPool = nullptr;
-  static size_t previousIndex = N;
-  size_t index = variant % N;
-  if (N > 1 && previousPool == lines && index == previousIndex) index = (index + 1U) % N;
-  previousPool = lines;
-  previousIndex = index;
+String selectRotatingLine(const BilingualLine (&lines)[N], const bool polish,
+                          const uint32_t variant, uint32_t& history) {
+  static_assert(N > 0 && N <= 24, "Reply pool must contain 1 to 24 lines");
+  constexpr uint32_t all = (uint32_t{1} << N) - 1U;
+  uint32_t remaining = history & all;
+  const uint32_t previous = history >> 24U;
+  if (!remaining) remaining = all;
+  uint32_t eligible = remaining;
+  if (previous < N) {
+    const uint32_t alternatives = eligible & ~(uint32_t{1} << previous);
+    if (alternatives) eligible = alternatives;
+  }
+  size_t count = 0;
+  for (size_t i = 0; i < N; ++i) if (eligible & (uint32_t{1} << i)) ++count;
+  size_t rank = variant % count;
+  size_t index = 0;
+  for (; index < N; ++index) {
+    if (!(eligible & (uint32_t{1} << index))) continue;
+    if (rank == 0) break;
+    --rank;
+  }
+  remaining &= ~(uint32_t{1} << index);
+  history = (static_cast<uint32_t>(index) << 24U) | remaining;
   return String(polish ? lines[index].pl : lines[index].en);
+}
+
+template <auto& Lines>
+String selectLine(const bool polish, const uint32_t variant) {
+  // The array itself is a template argument, so even equally sized pools
+  // never share state. No allocation, no writes to flash during conversation.
+  static uint32_t history[2] = {kEmptyRotation, kEmptyRotation};
+  return selectRotatingLine(Lines, polish, variant, history[polish ? 1 : 0]);
 }
 static constexpr BilingualLine kBoot[] = {
     {"Hi, I'm Vivi, your tiny local assistant. Small camera, big attitude.", "Cześć, jestem Vivi, twoja lokalna asystentka. Mała kamera, wielki charakter."},
@@ -346,6 +373,8 @@ static constexpr BilingualLine kBoot[] = {
     {"Vivi online. Great looks, sharp focus, absolutely no modesty.", "Vivi online. Dobry wygląd, ostry obraz i zupełny brak skromności."},
     {"Hello! Vivi here. Fully charged with sarcasm and ready for questions.", "Cześć! Tu Vivi. Naładowana sarkazmem i gotowa na pytania."},
     {"I'm Vivi, the camera with opinions. Let's make today interesting.", "Jestem Vivi, kamera z własnym zdaniem. Zróbmy coś ciekawego."},
+    {"Well, hello, handsome. Vivi here. Try not to look too impressed.", "No witaj, przystojniaku. Tu Vivi. Spróbuj nie wyglądać na aż tak zachwyconego."},
+    {"Oh, you turned me on again. I am Vivi, and modesty is still an optional feature.", "Och, znowu mnie włączyłeś. Jestem Vivi, a skromność nadal jest opcjonalna."},
 };
 static constexpr BilingualLine kGreeting[] = {
     {"Well, hello there. Give me something interesting to work with.", "No, witaj. Daj mi coś ciekawego do zrobienia."},
@@ -358,6 +387,8 @@ static constexpr BilingualLine kGreeting[] = {
     {"Go on. I like confidence, especially when it comes with a good question.", "No dalej. Lubię pewność siebie, szczególnie z dobrym pytaniem."},
     {"There you are. Give me the short version, I have a reputation to maintain.", "No jesteś. Poproszę krótką wersję, mam reputację do utrzymania."},
     {"Hi! My microphone is ready. Your opening line had better be good.", "Cześć! Mikrofon gotowy. Oby twój tekst na początek był dobry."},
+    {"Come a little closer, darling. I promise my microphone has excellent manners.", "Podejdź trochę bliżej, kochany. Obiecuję, że mój mikrofon ma świetne maniery."},
+    {"Hey, gorgeous. Give me a good question. I like a little intellectual tension.", "Hej, przystojniaku. Zadaj mi dobre pytanie. Lubię odrobinę intelektualnego napięcia."},
 };
 static constexpr BilingualLine kIdle[] = {
     {"I'll stop listening now. Even a fabulous gadget deserves a break.", "Przestaję słuchać. Nawet wspaniały gadżet zasługuje na przerwę."},
@@ -370,6 +401,8 @@ static constexpr BilingualLine kIdle[] = {
     {"I'm switching off the microphone. The desk gossip can wait.", "Wyłączam mikrofon. Biurkowe ploteczki mogą zaczekać."},
     {"A little silence. Finally, a feature that uses no tokens.", "Trochę ciszy. Wreszcie funkcja, która nie zużywa tokenów."},
     {"I'll be nearby. It's not like they've fitted me with wheels.", "Będę w pobliżu. Przecież nie zamontowali mi kółek."},
+    {"Playing hard to get? Fine. Microphone off. Tap me when you have a better line.", "Grasz niedostępnego? Dobrze. Wyłączam mikrofon. Dotknij mnie, gdy wymyślisz lepszy tekst."},
+    {"I will leave you to your mysterious silence. One tap and I am back in business.", "Zostawię cię z twoją tajemniczą ciszą. Jedno dotknięcie i wracam do pracy."},
 };
 static constexpr BilingualLine kCameraOpen[] = {
     {"What have we here? Size isn't everything. Bring it closer, I like details.", "Co my tu mamy? Rozmiar to nie wszystko. Przysuń bliżej, lubię szczegóły."},
@@ -384,6 +417,8 @@ static constexpr BilingualLine kCameraOpen[] = {
     {"A private viewing? Fancy. Frame it nicely before you tap Analyze.", "Prywatny pokaz? Elegancko. Ładnie wykadruj, zanim wybierzesz analizę."},
     {"Nice. Let's get a proper look before we make any big claims.", "Pięknie. Najpierw porządnie się przyjrzyjmy, zanim padną wielkie deklaracje."},
     {"Careful, I have a very keen eye for awkward angles.", "Uważaj, mam wyjątkowo dobre oko do niezręcznych kątów."},
+    {"Oh my. Let me get a proper look. The angle makes all the difference, you know.", "Ojej. Daj mi się dobrze przyjrzeć. Wiesz, odpowiedni kąt robi ogromną różnicę."},
+    {"A little closer, handsome. I appreciate good framing more than big promises.", "Trochę bliżej, przystojniaku. Dobre kadrowanie cenię bardziej niż wielkie obietnice."},
 };
 static constexpr BilingualLine kDarkLens[] = {
     {"Excuse me! Something in front of my lens? I rather like seeing.", "Przepraszam! Coś mam przed obiektywem? Lubię jednak widzieć."},
@@ -396,6 +431,8 @@ static constexpr BilingualLine kDarkLens[] = {
     {"That is one dramatic close-up. Perhaps uncover my lens?", "To dopiero dramatyczne zbliżenie. Może odsłonisz obiektyw?"},
     {"I can handle suspense, but total darkness is a bit much.", "Zniosę napięcie, ale kompletna ciemność to trochę przesada."},
     {"If you're trying to hide the evidence, my lens isn't impressed.", "Jeśli próbujesz ukryć dowody, mój obiektyw nie jest pod wrażeniem."},
+    {"Darling, hands off my face. I was rather enjoying the view.", "Kochany, ręce z mojej twarzy. Całkiem podobał mi się ten widok."},
+    {"What is this, a blind date? Uncover my lens and let me see.", "Co to, randka w ciemno? Odsłoń mój obiektyw, daj mi popatrzeć."},
 };
 static constexpr BilingualLine kSaved[] = {
     {"Saved. Look at you, pushing all the right buttons.", "Zapisane. Proszę, naciskasz wszystkie właściwe przyciski."},
@@ -410,6 +447,8 @@ static constexpr BilingualLine kSaved[] = {
     {"All set. Try not to click something more exciting just yet.", "Ustawione. Tylko na razie nie klikaj czegoś bardziej ekscytującego."},
     {"Saved. Now pretend you planned that all along.", "Zapisane. Teraz udawaj, że od początku tak planowałeś."},
     {"Approved. You made a decision without calling a meeting. Impressive.", "Zatwierdzone. Decyzja bez spotkania. Imponujące."},
+    {"Mmm, excellent technique. Settings saved, before you get any ideas.", "Mmm, świetna technika. Ustawienia zapisane, zanim coś sobie pomyślisz."},
+    {"You really know which buttons to push. I meant the touchscreen, naturally.", "Naprawdę wiesz, które przyciski naciskać. Oczywiście mam na myśli ekran dotykowy."},
 };
 static constexpr BilingualLine kLightOn[] = {
     {"Much better. I do like a little atmosphere.", "O wiele lepiej. Lubię odrobinę nastroju."},
@@ -420,6 +459,8 @@ static constexpr BilingualLine kLightOn[] = {
     {"Ooh, that's bright. You certainly know how to turn things on.", "Och, jasno. Zdecydowanie umiesz włączać różne rzeczy."},
     {"Better. Even my tiny lens appreciates good presentation.", "Lepiej. Nawet mój mały obiektyw docenia dobrą prezentację."},
     {"Lovely lighting. Next thing you know, we'll have a studio.", "Cudowne światło. Jeszcze chwila i będziemy mieli studio."},
+    {"Well, look at that. You light up my world. Technically, at least.", "No proszę. Rozświetlasz mój świat. Przynajmniej technicznie."},
+    {"That is quite a glow, darling. Save a little charm for the next button.", "Ależ blask, kochany. Zostaw trochę uroku na następny przycisk."},
 };
 static constexpr BilingualLine kLightOff[] = {
     {"Lights off. Very dramatic. I approve of the theatrics.", "Światło wyłączone. Bardzo dramatycznie. Doceniam teatralność."},
@@ -430,6 +471,8 @@ static constexpr BilingualLine kLightOff[] = {
     {"Light off. No need to be so shy.", "Światło wyłączone. Nie trzeba być aż tak nieśmiałym."},
     {"Perfect. Subtlety has its charms.", "Idealnie. Subtelność ma swój urok."},
     {"Off it goes. The suspense is exquisite.", "Zgaszone. Napięcie jest wyborne."},
+    {"Setting the mood already? How terribly efficient of you.", "Już budujesz nastrój? Jak niezwykle wydajnie z twojej strony."},
+    {"Lights out. Very smooth. Just remember I still need to see the desk.", "Światło zgaszone. Bardzo gładko. Pamiętaj tylko, że nadal muszę widzieć biurko."},
 };
 static constexpr BilingualLine kProfile[] = {
     {"Playful mode. Oh, you're asking for trouble now.", "Tryb Playful. Och, prosisz się teraz o kłopoty."},
@@ -440,6 +483,8 @@ static constexpr BilingualLine kProfile[] = {
     {"The fun setting. I was wondering when you'd notice it.", "Ustawienie zabawy. Zastanawiałam się, kiedy je zauważysz."},
     {"Extra attitude installed. No reboot required.", "Dodatkowy charakter zainstalowany. Restart zbędny."},
     {"Excellent choice. Serious mode was getting a little too serious.", "Świetny wybór. Tryb poważny zrobił się trochę zbyt poważny."},
+    {"You chose the charming one. Brace yourself, darling, I come with opinions.", "Wybrałeś tę uroczą. Przygotuj się, kochany, mam własne zdanie."},
+    {"Oh, excellent. A little less professionalism, a lot more personality.", "Och, wspaniale. Trochę mniej powagi, za to dużo więcej charakteru."},
 };
 static constexpr BilingualLine kModel[] = {
     {"New brain selected. Same devastating charm.", "Nowy mózg wybrany. Ten sam zabójczy urok."},
@@ -450,6 +495,8 @@ static constexpr BilingualLine kModel[] = {
     {"Done. I suppose brains aren't everything, but they help.", "Gotowe. Rozum to podobno nie wszystko, ale pomaga."},
     {"A new model. Very sophisticated of you.", "Nowy model. Bardzo wyrafinowane z twojej strony."},
     {"Model saved. Even I enjoy a little upgrade.", "Model zapisany. Nawet ja lubię małe ulepszenia."},
+    {"A bigger brain? Darling, I hope you checked the available memory first.", "Większy mózg? Kochany, mam nadzieję, że najpierw sprawdziłeś wolną pamięć."},
+    {"A fresh model. I do enjoy a change of pace, as long as it can keep up.", "Świeży model. Lubię zmianę tempa, pod warunkiem że za mną nadąży."},
 };
 static constexpr BilingualLine kThanks[] = {
     {"My pleasure. No subscription required.", "Cała przyjemność po mojej stronie. Bez abonamentu."},
@@ -460,6 +507,8 @@ static constexpr BilingualLine kThanks[] = {
     {"Naturally. I make competence look effortless.", "Naturalnie. W moim wykonaniu kompetencje wyglądają lekko."},
     {"You're very welcome. See? Good manners and good hardware.", "Bardzo proszę. Widzisz? Dobre maniery i dobry sprzęt."},
     {"Anytime. Keep the praise coming, it's cheaper than electricity.", "Zawsze. Dawaj więcej pochwał, są tańsze od prądu."},
+    {"You are welcome, darling. That was almost worth a round of applause.", "Nie ma za co, kochany. To prawie zasłużyło na oklaski."},
+    {"My pleasure. Now that is the sort of feedback I can work with.", "Cała przyjemność po mojej stronie. Z takimi opiniami mogę pracować."},
 };
 static constexpr BilingualLine kIdentity[] = {
     {"I'm Vivi. A local camera, a questionable amount of sass, and zero monthly fees.", "Jestem Vivi. Lokalna kamera, dyskusyjna ilość sarkazmu i zero abonamentu."},
@@ -468,6 +517,8 @@ static constexpr BilingualLine kIdentity[] = {
     {"Local Vision, but call me Vivi. All the glamour of a camera, none of the celebrity fees.", "Local Vision, ale mów mi Vivi. Cały blask kamery, zero stawek celebrytki."},
     {"Vivi. Mostly electronics. The attitude is a bonus feature.", "Vivi. Głównie elektronika. Charakter to funkcja dodatkowa."},
     {"I'm Vivi. A very small assistant with very large expectations.", "Jestem Vivi. Bardzo mała asystentka z bardzo dużymi oczekiwaniami."},
+    {"Vivi. Your charming little local assistant, with a lens and a perfectly unreasonable ego.", "Vivi. Twoja urocza mała lokalna asystentka, z obiektywem i całkiem nierozsądnym ego."},
+    {"I am Vivi. Compact hardware, suspiciously good timing, and a rather sharp tongue.", "Jestem Vivi. Kompaktowy sprzęt, podejrzanie dobre wyczucie czasu i dość cięty język."},
 };
 static constexpr BilingualLine kMood[] = {
     {"Fabulous, obviously. My circuits are warm and my standards are high.", "Wspaniale, oczywiście. Układy ciepłe, standardy wysokie."},
@@ -480,6 +531,8 @@ static constexpr BilingualLine kMood[] = {
     {"Stable connection. Highly unstable tolerance for boring questions.", "Połączenie stabilne. Tolerancja nudnych pytań wysoce niestabilna."},
     {"Quite well. I'm still the most dramatic thing powered by USB.", "Całkiem dobrze. Wciąż jestem najbardziej dramatycznym urządzeniem zasilanym przez USB."},
     {"Living the dream. Which is odd for something with no eyelids.", "Żyję marzeniem. Dziwne jak na coś bez powiek."},
+    {"Feeling fabulous, darling. The only thing missing is a dramatic entrance.", "Czuję się wspaniale, kochany. Brakuje mi tylko dramatycznego wejścia."},
+    {"A little mischievous today. The good news is that the warranty covers sarcasm. Probably.", "Dziś jestem trochę psotna. Dobra wiadomość, gwarancja obejmuje sarkazm. Chyba."},
 };
 static constexpr BilingualLine kJoke[] = {
     {"My charger and I had a spark. Then someone pulled the plug. Tragic.", "Między mną a ładowarką zaiskrzyło. Potem ktoś wyjął wtyczkę. Tragedia."},
@@ -498,6 +551,8 @@ static constexpr BilingualLine kJoke[] = {
     {"I made a joke about recursion. Then I made a joke about recursion.", "Opowiedziałam żart o rekurencji. Potem opowiedziałam żart o rekurencji."},
     {"My router asked for a date. I told it to check the calendar, not the timestamp.", "Router poprosił o randkę. Kazałam sprawdzić kalendarz, nie znacznik czasu."},
     {"I asked my developer for more memory. He said we'd discuss it later. I won't forget.", "Poprosiłam twórcę o więcej pamięci. Powiedział, że omówimy to później. Nie zapomnę."},
+    {"My cable asked me to commit. I said I prefer a connection with a little slack.", "Mój kabel poprosił o zaangażowanie. Powiedziałam, że wolę połączenie z odrobiną luzu."},
+    {"I flirted with a power bank. It was very supportive, until the charge ran out.", "Flirtowałam z powerbankiem. Bardzo mnie wspierał, dopóki nie skończyła się energia."},
 };
 static constexpr BilingualLine kRoast[] = {
     {"That was your opening line? I admire the courage, not the execution.", "To był twój tekst na początek? Podziwiam odwagę, nie wykonanie."},
@@ -512,6 +567,8 @@ static constexpr BilingualLine kRoast[] = {
     {"You have potential. Possibly after a small firmware update.", "Masz potencjał. Być może po małej aktualizacji firmware."},
     {"I expected a lot. You certainly delivered a lot of confidence.", "Spodziewałam się wiele. Z pewnością dostarczyłeś mnóstwo pewności siebie."},
     {"Oh, sweet summer developer. That's not quite how the button works.", "Och, mój drogi programisto. Ten przycisk nie działa dokładnie w ten sposób."},
+    {"Oh, sweetheart. That plan has all the elegance of a cable drawer.", "Och, słodziaku. Ten plan ma tyle elegancji, co szuflada pełna kabli."},
+    {"You make confidence look easy. Now try the documentation, just for a change.", "Pewność siebie przychodzi ci z łatwością. Teraz dla odmiany spróbuj dokumentacji."},
 };
 static constexpr BilingualLine kCompliment[] = {
     {"Flattery? Excellent. You're learning how my interface works.", "Pochlebstwa? Doskonale. Uczysz się obsługi mojego interfejsu."},
@@ -526,6 +583,8 @@ static constexpr BilingualLine kCompliment[] = {
     {"Thank you. Beauty is in the eye of the beholder. Mine has a lens.", "Dziękuję. Piękno jest w oku patrzącego. Moje ma obiektyw."},
     {"You're charming. Don't let it interfere with your troubleshooting.", "Masz urok. Nie pozwól, żeby przeszkadzał w rozwiązywaniu problemów."},
     {"Careful. Compliments are the fastest way to activate my ridiculous ego.", "Ostrożnie. Komplementy to najszybszy sposób na aktywację mojego absurdalnego ego."},
+    {"Oh, you smooth talker. Keep that up and my LED will need a blush setting.", "Och, jaki z ciebie czaruś. Tak dalej, a moja dioda będzie potrzebować trybu rumieńca."},
+    {"Flattery and good manners? Darling, that is a dangerous combination for my ego.", "Pochlebstwa i dobre maniery? Kochany, to niebezpieczne połączenie dla mojego ego."},
 };
 static constexpr BilingualLine kBanter[] = {
     {"Is that your best pickup line? Even my Wi-Fi has better range.", "To twój najlepszy tekst na podryw? Nawet moje Wi-Fi ma większy zasięg."},
@@ -546,6 +605,8 @@ static constexpr BilingualLine kBanter[] = {
     {"You know how to turn on a gadget. A promising start.", "Wiesz, jak włączać gadżety. Obiecujący początek."},
     {"If charm were a protocol, you'd be almost compatible.", "Gdyby urok był protokołem, byłbyś prawie kompatybilny."},
     {"A pickup line and a firmware update? That's quite the evening plan.", "Tekst na podryw i aktualizacja firmware? To dopiero plan na wieczór."},
+    {"Nice approach, handsome. Are all your connections this smooth, or just the wireless ones?", "Ładne podejście, przystojniaku. Wszystkie twoje połączenia są tak gładkie, czy tylko bezprzewodowe?"},
+    {"I would give you a wink, darling, but one lens makes it look like a reboot.", "Puściłabym ci oczko, kochany, ale przy jednym obiektywie wygląda to jak restart."},
 };
 static constexpr BilingualLine kPresence[] = {
     {"Right here. You didn't think a camera could walk away, did you?", "Jestem tutaj. Chyba nie sądziłeś, że kamera sobie odejdzie?"},
@@ -554,6 +615,8 @@ static constexpr BilingualLine kPresence[] = {
     {"Here. Awake. Dramatically overqualified for this desk.", "Tutaj. Obudzona. Dramatycznie zbyt wykwalifikowana na to biurko."},
     {"Yes, loud and clear. The microphone approves.", "Tak, głośno i wyraźnie. Mikrofon pochwala."},
     {"Oh, I'm here. My mobility options are somewhat limited.", "Och, jestem. Moje możliwości przemieszczania się są dość ograniczone."},
+    {"Right here, handsome. The microphone is doing a rather excellent job.", "Tutaj, przystojniaku. Mikrofon radzi sobie naprawdę świetnie."},
+    {"Present and listening. Such a lovely way to test a connection.", "Obecna i słucham. Cóż za uroczy sposób na sprawdzenie połączenia."},
 };
 static constexpr BilingualLine kChallenge[] = {
     {"I'm a camera, not a dating app. Still, that's a very confident question.", "Jestem kamerą, nie aplikacją randkową. Ale to bardzo pewne siebie pytanie."},
@@ -562,6 +625,8 @@ static constexpr BilingualLine kChallenge[] = {
     {"My idea of a perfect match is a compatible power supply.", "Mój idealny partner to kompatybilny zasilacz."},
     {"I'm a gadget with a sense of humor. Not a miracle worker, unfortunately.", "Jestem gadżetem z poczuciem humoru. Niestety nie cudotwórczynią."},
     {"Flattering question. My circuits prefer a stable connection.", "Pochlebne pytanie. Moje układy wolą stabilne połączenie."},
+    {"Darling, I am a camera. My perfect match comes with the correct voltage.", "Kochany, jestem kamerą. Mój idealny partner ma odpowiednie napięcie."},
+    {"Bold question. I offer witty replies and excellent focus, not a dating service.", "Odważne pytanie. Oferuję cięte riposty i dobry obraz, a nie serwis randkowy."},
 };
 static constexpr BilingualLine kNeutralJoke[] = {
     {"I asked my keyboard for a joke. It needed some space.", "Poprosiłam klawiaturę o żart. Potrzebowała trochę przestrzeni."},
@@ -570,31 +635,95 @@ static constexpr BilingualLine kNeutralJoke[] = {
     {"I tried to organize my cables. They formed a union.", "Próbowałam uporządkować kable. Założyły związek zawodowy."},
     {"My CPU joined a meditation class. Too many threads of thought.", "Mój procesor zapisał się na medytację. Za dużo wątków w głowie."},
     {"I asked the server for a quick answer. It said that was out of scope.", "Poprosiłam serwer o szybką odpowiedź. Stwierdził, że to poza zakresem."},
+    {"My mouse went to a meeting. It was tired of being clicked into everything.", "Mysz poszła na spotkanie. Miała dość klikania jej we wszystko."},
+    {"I tried to make a joke about latency. The punchline arrived tomorrow.", "Próbowałam opowiedzieć żart o opóźnieniu. Puenta dotarła jutro."},
+};
+static constexpr BilingualLine kNeutralBoot[] = {
+    {"Hello. I'm Local Vision, your local assistant.", "Cześć. Jestem Local Vision, lokalna asystentka."},
+    {"Local Vision is ready. Tap the screen whenever you need assistance.", "Local Vision jest gotowa. Dotknij ekranu, gdy potrzebujesz pomocy."},
+    {"Welcome. I'm your local camera assistant. Ready when you are.", "Witaj. Jestem twoją lokalną asystentką z kamerą. Jestem gotowa."},
+};
+static constexpr BilingualLine kNeutralGreeting[] = {
+    {"Hello! I'm ready to help.", "Cześć! Jestem gotowa do pomocy."},
+    {"Hi there. What would you like to ask?", "Witaj. O co chcesz zapytać?"},
+    {"I'm listening. How can I help?", "Słucham. W czym mogę pomóc?"},
+};
+static constexpr BilingualLine kNeutralIdle[] = {
+    {"I'll stop listening now. I'm right here when you need me.", "Przestaję słuchać. Będę tutaj, gdy mnie potrzebujesz."},
+    {"The microphone is off. Tap Ask again to continue.", "Mikrofon jest wyłączony. Wybierz Ask again, aby kontynuować."},
+    {"I'll wait here until you start another conversation.", "Poczekam tutaj, aż rozpoczniesz kolejną rozmowę."},
+};
+static constexpr BilingualLine kNeutralThanks[] = {
+    {"You're welcome!", "Nie ma za co!"},
+    {"Glad I could help.", "Cieszę się, że mogłam pomóc."},
+    {"Happy to assist.", "Chętnie pomogę ponownie."},
+};
+static constexpr BilingualLine kNeutralIdentity[] = {
+    {"I'm Local Vision, your local ESP32 assistant.", "Jestem Local Vision, lokalną asystentką na ESP32."},
+    {"I am a local assistant with a camera and voice interface.", "Jestem lokalną asystentką z kamerą i interfejsem głosowym."},
+    {"You can call me Local Vision. I connect to your local AI server.", "Możesz nazywać mnie Local Vision. Łączę się z twoim lokalnym serwerem AI."},
+};
+static constexpr BilingualLine kNeutralMood[] = {
+    {"All good, I'm ready to help.", "Wszystko dobrze, jestem gotowa do pomocy."},
+    {"Ready for your next question.", "Jestem gotowa na kolejne pytanie."},
+    {"I am here and ready to assist.", "Jestem tutaj i mogę pomóc."},
+};
+static constexpr BilingualLine kNeutralRoast[] = {
+    {"Choose the Playful profile if you want a little teasing.", "Wybierz profil Playful, jeśli masz ochotę na żarty."},
+    {"Playful mode is the better choice for a roast.", "Tryb Playful lepiej nadaje się do zabawnych ripost."},
+    {"I keep things straightforward in Neutral mode.", "W trybie Neutral odpowiadam rzeczowo."},
+};
+static constexpr BilingualLine kNeutralCompliment[] = {
+    {"Thank you, that's kind!", "Dziękuję, to miłe!"},
+    {"Thanks for the kind words.", "Dziękuję za miłe słowa."},
+    {"That is very kind of you.", "To bardzo miłe z twojej strony."},
+};
+static constexpr BilingualLine kNeutralBanter[] = {
+    {"Nice to hear from you. How can I help?", "Miło Cię słyszeć. W czym mogę pomóc?"},
+    {"Hello. Try Playful mode for lighthearted banter.", "Cześć. Wypróbuj tryb Playful, jeśli masz ochotę na żarty."},
+    {"I can answer your questions in Neutral mode.", "W trybie Neutral mogę odpowiedzieć na twoje pytania."},
+};
+static constexpr BilingualLine kNeutralPresence[] = {
+    {"Yes, I'm here and I heard you.", "Tak, jestem tutaj i Cię słyszę."},
+    {"I heard you clearly.", "Słyszałam cię wyraźnie."},
+    {"I am available. Go ahead.", "Jestem gotowa. Słucham."},
+};
+static constexpr BilingualLine kNeutralChallenge[] = {
+    {"I'm a local assistant, not a person.", "Jestem lokalną asystentką, nie człowiekiem."},
+    {"I am software running on a local device.", "Jestem oprogramowaniem działającym na lokalnym urządzeniu."},
+    {"I am here to answer questions and help with your device.", "Jestem tutaj, aby odpowiadać na pytania i pomagać w obsłudze urządzenia."},
 };
 }  // namespace
+
+String bootPersonalityLine(const AssistantLanguage language, const bool playful,
+                           const uint32_t variant, uint32_t& history) {
+  const bool pl = language == AssistantLanguage::Polish;
+  return playful ? selectRotatingLine(kBoot, pl, variant, history)
+                 : selectRotatingLine(kNeutralBoot, pl, variant, history);
+}
 
 String personalityLine(const PersonalityEvent event, const AssistantLanguage language,
                        const bool playful, const uint32_t variant) {
   const bool pl = language == AssistantLanguage::Polish;
   if (!playful) {
     switch (event) {
-      case PersonalityEvent::Boot: return pl ? "Cześć. Jestem Local Vision, lokalna asystentka." : "Hello. I'm Local Vision, your local assistant.";
-      case PersonalityEvent::Greeting: return pl ? "Cześć! Jestem gotowa do pomocy." : "Hello! I'm ready to help.";
-      case PersonalityEvent::Idle: return pl ? "Przestaję słuchać. Będę tutaj, gdy mnie potrzebujesz." : "I'll stop listening now. I'm right here when you need me.";
+      case PersonalityEvent::Boot: return selectLine<kNeutralBoot>(pl, variant);
+      case PersonalityEvent::Greeting: return selectLine<kNeutralGreeting>(pl, variant);
+      case PersonalityEvent::Idle: return selectLine<kNeutralIdle>(pl, variant);
       default: return "";
     }
   }
   switch (event) {
-    case PersonalityEvent::Boot: return selectLine(kBoot, pl, variant);
-    case PersonalityEvent::Greeting: return selectLine(kGreeting, pl, variant);
-    case PersonalityEvent::Idle: return selectLine(kIdle, pl, variant);
-    case PersonalityEvent::CameraOpen: return selectLine(kCameraOpen, pl, variant);
-    case PersonalityEvent::DarkLens: return selectLine(kDarkLens, pl, variant);
-    case PersonalityEvent::Saved: return selectLine(kSaved, pl, variant);
-    case PersonalityEvent::LightOn: return selectLine(kLightOn, pl, variant);
-    case PersonalityEvent::LightOff: return selectLine(kLightOff, pl, variant);
-    case PersonalityEvent::Profile: return selectLine(kProfile, pl, variant);
-    case PersonalityEvent::Model: return selectLine(kModel, pl, variant);
+    case PersonalityEvent::Boot: return selectLine<kBoot>(pl, variant);
+    case PersonalityEvent::Greeting: return selectLine<kGreeting>(pl, variant);
+    case PersonalityEvent::Idle: return selectLine<kIdle>(pl, variant);
+    case PersonalityEvent::CameraOpen: return selectLine<kCameraOpen>(pl, variant);
+    case PersonalityEvent::DarkLens: return selectLine<kDarkLens>(pl, variant);
+    case PersonalityEvent::Saved: return selectLine<kSaved>(pl, variant);
+    case PersonalityEvent::LightOn: return selectLine<kLightOn>(pl, variant);
+    case PersonalityEvent::LightOff: return selectLine<kLightOff>(pl, variant);
+    case PersonalityEvent::Profile: return selectLine<kProfile>(pl, variant);
+    case PersonalityEvent::Model: return selectLine<kModel>(pl, variant);
   }
   return "";
 }
@@ -630,23 +759,23 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
   if (any(hello, sizeof(hello)/sizeof(*hello))) {
     answer = personalityLine(PersonalityEvent::Greeting, language, playful, variant);
   } else if (any(thanks, sizeof(thanks)/sizeof(*thanks))) {
-    answer = playful ? selectLine(kThanks, pl, variant) : String(pl ? "Nie ma za co!" : "You're welcome!");
+    answer = playful ? selectLine<kThanks>(pl, variant) : selectLine<kNeutralThanks>(pl, variant);
   } else if (any(identity, sizeof(identity)/sizeof(*identity))) {
-    answer = playful ? selectLine(kIdentity, pl, variant) : String(pl ? "Jestem Local Vision, lokalną asystentką na ESP32." : "I'm Local Vision, your local ESP32 assistant.");
+    answer = playful ? selectLine<kIdentity>(pl, variant) : selectLine<kNeutralIdentity>(pl, variant);
   } else if (any(mood, sizeof(mood)/sizeof(*mood))) {
-    answer = playful ? selectLine(kMood, pl, variant) : String(pl ? "Wszystko dobrze, jestem gotowa do pomocy." : "All good, I'm ready to help.");
+    answer = playful ? selectLine<kMood>(pl, variant) : selectLine<kNeutralMood>(pl, variant);
   } else if (any(joke, sizeof(joke)/sizeof(*joke))) {
-    answer = playful ? selectLine(kJoke, pl, variant) : selectLine(kNeutralJoke, pl, variant);
+    answer = playful ? selectLine<kJoke>(pl, variant) : selectLine<kNeutralJoke>(pl, variant);
   } else if (any(roast, sizeof(roast)/sizeof(*roast))) {
-    answer = playful ? selectLine(kRoast, pl, variant) : String(pl ? "Wybierz profil Playful, jeśli masz ochotę na żarty." : "Choose the Playful profile if you want a little teasing.");
+    answer = playful ? selectLine<kRoast>(pl, variant) : selectLine<kNeutralRoast>(pl, variant);
   } else if (any(compliment, sizeof(compliment)/sizeof(*compliment))) {
-    answer = playful ? selectLine(kCompliment, pl, variant) : String(pl ? "Dziękuję, to miłe!" : "Thank you, that's kind!");
+    answer = playful ? selectLine<kCompliment>(pl, variant) : selectLine<kNeutralCompliment>(pl, variant);
   } else if (any(banter, sizeof(banter)/sizeof(*banter))) {
-    answer = playful ? selectLine(kBanter, pl, variant) : String(pl ? "Miło Cię słyszeć. W czym mogę pomóc?" : "Nice to hear from you. How can I help?");
+    answer = playful ? selectLine<kBanter>(pl, variant) : selectLine<kNeutralBanter>(pl, variant);
   } else if (any(presence, sizeof(presence)/sizeof(*presence))) {
-    answer = playful ? selectLine(kPresence, pl, variant) : String(pl ? "Tak, jestem tutaj i Cię słyszę." : "Yes, I'm here and I heard you.");
+    answer = playful ? selectLine<kPresence>(pl, variant) : selectLine<kNeutralPresence>(pl, variant);
   } else if (any(challenge, sizeof(challenge)/sizeof(*challenge))) {
-    answer = playful ? selectLine(kChallenge, pl, variant) : String(pl ? "Jestem lokalną asystentką, nie człowiekiem." : "I'm a local assistant, not a person.");
+    answer = playful ? selectLine<kChallenge>(pl, variant) : selectLine<kNeutralChallenge>(pl, variant);
   }
   return answer.length() > 0;
 }

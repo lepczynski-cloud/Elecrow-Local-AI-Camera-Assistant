@@ -83,6 +83,29 @@ The existing `pocket-tts` model can be shared by both English profiles. Use `epo
 
 For a more expressive, original female English voice, install `qwen3-tts-cpp-1.7b-voicedesign` from the LocalAI model gallery, if supported by your installed LocalAI version and host. In the camera Setup AP select this exact ID for **Playful English TTS model**, set **Playful English voice** to `default`, and leave Neutral on `pocket-tts` / `alba`. The firmware supplies an original style description for VoiceDesign; it does not supply or clone anyone's recording. This is a larger optional model and may be slower, particularly on first load. Test it before enabling automatic remarks. Return to `pocket-tts` / `eponine` (or try `azelma`) at any time. See the [official LocalAI TTS documentation](https://localai.io/docs/models/capabilities/audio/text-to-audio/).
 
+#### More expressive Vivi
+
+Pocket TTS has fixed speaker presets. Changing the firmware's personality prompt alone does not reliably change their timbre or acting. For a more flirtatious, less solemn delivery, audition `azelma` and `cosette` in the same `pocket-tts` model, or use the optional English VoiceDesign model. Keep Neutral on `pocket-tts` / `alba`. No existing model or voice setting is overwritten by v0.8.7.
+
+For VoiceDesign, install `qwen3-tts-cpp-1.7b-voicedesign` in LocalAI first. In the camera Setup AP set **Playful English TTS model** to that exact ID and **Playful English voice** to `default`; save and select Playful and English. Tap **Test selected voice** in Voice & profile. The camera asks for a warm, velvety mid-low register, a smiling tone, playful sarcasm, subtle flirtation, natural pitch movement and clear comic timing. Style instructions require a backend that supports them; VoiceDesign can vary in delivery and may take longer to synthesize. This is an original voice design, not an attempt to copy a recording or a specific performer.
+
+To compare on a PC before changing the camera, use a short identical sentence with each voice. For example, on Windows PowerShell (add the Authorization header described below if you enabled an API key):
+
+```powershell
+foreach ($voice in @('eponine', 'azelma', 'cosette')) {
+    $body = @{
+        model = 'pocket-tts'
+        voice = $voice
+        input = 'Oh, hello there. You certainly know which buttons to push.'
+        response_format = 'wav'
+    } | ConvertTo-Json
+    Invoke-WebRequest -Uri 'http://localhost:8080/v1/audio/speech' `
+        -Method Post -ContentType 'application/json' -Body $body -OutFile "$voice.wav"
+}
+```
+
+Listen to the three files and enter the preferred ID in Setup AP. VoiceDesign is optional and uses the same server. To return to the existing fast setup, select `pocket-tts` with your preferred voice ID.
+
 Polish STT and text answers already work independently. Pocket TTS does not list Polish as supported; use a separate Polish speaker instead of sending Polish text to an English voice. The camera defaults to the **model ID** `piper-pl-gosia` (which must be installed manually) and voice `default`. Both Polish personalities share that speaker, but their text styles differ. You can enter another Polish-compatible TTS model and speaker if preferred. No Polish voice model is bundled.
 
 #### Install a Polish Piper voice
@@ -121,7 +144,8 @@ Play the downloaded WAV file on your computer. On Windows PowerShell, save it us
 1. W Setup AP ustaw **LocalAI direct**, adres IP serwera oraz port (zwykle `8080`). Wybierz dokładne identyfikatory modeli z listy `/v1/models`. Jeśli panel korzysta już z `gemma-4-e2b-it`, kamera może używać tego samego modelu do czatu. Model do obrazów musi obsługiwać vision.
 2. Wybierz `whisper-1` dla STT. Zainstaluj polski głos Gosia zgodnie z [instrukcją Piper powyżej](#install-a-polish-piper-voice): użyj YAML w istniejącym LocalAI, sprawdź `/v1/models`, przetestuj plik WAV. W Setup AP wpisz **Polish TTS model** `piper-pl-gosia` i **Polish voice** `default`. Ustaw **Polish** jako język rozmowy. Nie trzeba zmieniać kontenera Docker ani angielskich głosów. Jeżeli model nie działa, sprawdź obsługę backendu Piper i logi LocalAI. Do czasu instalacji polskiego TTS możesz wyłączyć **Spoken replies**; odpowiedzi tekstowe, kamera i STT nadal działają.
 3. W **Settings > Assistant > Voice & behavior > Voice & profile** wybierz **Playful** (Vivi, autorskie riposty, dwuznaczności i lekki flirt) albo **Neutral**. Oba profile używają ustawionego polskiego głosu. Angielski Playful domyślnie używa `eponine`, Neutral `alba`. Dla większej ekspresji po angielsku możesz zainstalować `qwen3-tts-cpp-1.7b-voicedesign` i wybrać go wyłącznie w polu **Playful English TTS model** z głosem `default`. Model VoiceDesign nie obsługuje polskiego, może też działać wolniej.
-4. **Auto remarks** w Voice & profile włącza lub wyłącza powitanie po starcie i okazjonalne reakcje Vivi na ustawienia, światło oraz podgląd kamery. Kamera wykrywa dłuższe bardzo ciemne klatki lokalnie, bez wysyłania ich do modelu. Ciemny pokój może również wywołać komentarz. Automatyczne komunikaty nie uruchamiają mikrofonu, nie odtwarzają się przy wyciszeniu i mogą zostać pominięte, gdy urządzenie jest zajęte lub TTS jest niedostępny. Wyłącz Auto remarks, jeśli zależy Ci na szybkiej obsłudze menu.
+   Jeśli `eponine` brzmi zbyt poważnie, porównaj `azelma` i `cosette` w tym samym modelu Pocket TTS. Dla bardziej zalotnej intonacji wybierz VoiceDesign zgodnie z [instrukcją](#more-expressive-vivi). Firmware 0.8.7 przesyła nowy, cieplejszy opis stylu tylko do VoiceDesign. Nie zmienia zapisanych głosów ani modeli automatycznie. Neutral nadal używa `alba`, a polski model pozostaje niezależny.
+4. **Auto remarks** w Voice & profile włącza lub wyłącza powitanie po starcie i okazjonalne reakcje Vivi na ustawienia, światło oraz podgląd kamery. Kamera wykrywa dłuższe bardzo ciemne klatki lokalnie, bez wysyłania ich do modelu. Ciemny pokój może również wywołać komentarz. Automatyczne komunikaty nie uruchamiają mikrofonu, nie odtwarzają się przy wyciszeniu i mogą zostać pominięte, gdy urządzenie jest zajęte lub TTS jest niedostępny. Wyłącz Auto remarks, jeśli zależy Ci na szybkiej obsłudze menu. Każda kategoria tekstów ma oddzielną losową kolejkę bez powtórek aż do wyczerpania puli. Powitania po restarcie mają historię zapisywaną w NVS osobno dla języka i profilu; pozostałe kolejki są w RAM.
 5. Po około 20 sekundach ciszy kamera wyłącza mikrofon. Poprzednia odpowiedź pozostaje widoczna, a przy włączonym i działającym TTS urządzenie odczytuje krótkie pożegnanie. **Ask again** wznawia rozmowę; na starcie urządzenie nie nasłuchuje automatycznie.
 
 Jeżeli odpowiedź się nie pojawia, sprawdź dokładny model czatu i logi LocalAI. Od wersji 0.8.4 kamera ogranicza rozumowanie na poziomie pojedynczego zapytania (bez zmiany ustawień wspólnego serwera), używa 768 tokenów i ponawia tylko pustą odpowiedź z oznaką wyczerpania limitu lub samego rozumowania, maksymalnie raz z 1536 tokenami. Tekst pojawia się przed syntezą głosu.

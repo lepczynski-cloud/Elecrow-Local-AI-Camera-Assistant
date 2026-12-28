@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.7
+
+- added two original bilingual alternatives to every existing reply pool and three variants for formerly fixed Neutral responses; 269 bilingual entries in 31 pools, including 12 Playful startup introductions;
+- replaced modulo-based selection with independent randomized, non-repeating cycles for each event, profile and language; no immediate repeat even at a cycle boundary;
+- persisted the startup rotation separately for each profile and language using one small NVS word after successful startup speech; other reply history stays in RAM;
+- refined the optional English VoiceDesign instructions for a warm, velvety, lightly flirtatious, mischievous delivery with natural comic timing; documented Pocket TTS alternatives and preserved every existing voice/model selection;
+- retained the working audio, camera, settings, dependencies, photos, website installer and Cloudflare-only build.
+
 ## 0.8.6
 
 - introduced Vivi, an original Playful character with 190 bilingual short reply and UI-event variants, optional startup introduction, rate-limited settings and camera remarks, and a local dark-preview heuristic;

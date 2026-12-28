@@ -915,7 +915,7 @@ bool LocalAiClient::directSynthesize(const String& text,
   if (voiceDesign) {
     request["language"] = "en";
     request["instructions"] = settings_.playfulPersonality
-        ? "An original adult female voice, warm and bright, with lively intonation, confident teasing, playful mock exasperation and dry comedic timing. Speak naturally and clearly."
+        ? "An original adult female English voice with a warm, velvety mid-low register, a smiling slightly breathy tone and clear articulation. Sound like a mischievous, charming comedy performer: lightly flirtatious, playfully sarcastic, confident, with a natural rise and fall, brief teasing pauses and a crisp punchline. Conversational, lively, not a solemn newsreader; no exaggerated whispering."
         : "An original adult female voice with a warm, calm and clear speaking style.";
   } else {
     // A single-speaker Piper config needs no reference voice. Never pass an
