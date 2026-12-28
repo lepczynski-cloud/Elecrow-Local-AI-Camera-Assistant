@@ -246,7 +246,8 @@ docker compose up -d</code></pre>
                 <div><strong>Vision</strong><code>moondream2-20250414</code></div>
                 <div><strong>Speech-to-text</strong><code>whisper-1</code></div>
                 <div><strong>Text-to-speech</strong><code>pocket-tts</code></div>
-                <div><strong>Playful / Neutral voices</strong><code>alba / marius</code></div>
+                <div><strong>Playful / Neutral voices</strong><code>eponine / alba</code></div>
+                <div><strong>Polish voice (optional)</strong><code>piper-pl-gosia</code></div>
               </div>
               <p>The names are examples. The identifiers configured on the camera must exactly match the models installed in LocalAI.</p>
             </div>
@@ -270,7 +271,7 @@ docker compose up -d</code></pre>
           <div>
             <p class="eyebrow">ENGLISH AND POLISH</p>
             <h3>English is the simplest complete voice setup.</h3>
-            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers require a TTS model and voice that explicitly support Polish. Turn off Spoken replies on the camera while the other functions continue to work.</p>
+            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers use a separate TTS model, such as Piper Gosia. See the repository for installation instructions. English voice settings stay unchanged. Turn off Spoken replies while the other functions continue to work.</p>
           </div>
           <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#english-and-polish" target="_blank" rel="noopener noreferrer">Read the language notes</a>
           <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#konfiguracja-po-polsku" target="_blank" rel="noopener noreferrer">Instrukcja po polsku</a>
@@ -326,7 +327,8 @@ docker compose up -d</code></pre>
       <div class="section-heading compact-heading">
         <p class="eyebrow">A LITTLE PERSONALITY</p>
         <h3>Neutral or Playful. Your choice.</h3>
-        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Playful pairs the Pocket TTS voice alba with witty, gently sarcastic replies and mild flirting when invited. Neutral pairs marius with straightforward replies. Switch profiles in Settings &gt; Assistant &gt; Voice &amp; behavior &gt; Voice &amp; profile. Both voice IDs can be customized in Setup AP.</p>
+        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Vivi (Playful) pairs the Pocket TTS voice eponine with cheeky comebacks, light flirtation and dry humor. Neutral uses alba with straightforward replies. An optional LocalAI VoiceDesign model offers more expressive English speech. Switch profiles in Settings &gt; Assistant &gt; Voice &amp; behavior &gt; Voice &amp; profile. English profiles and Polish TTS can be configured independently in Setup AP.</p>
+        <p>Enable Auto remarks to hear a short boot introduction and occasional Vivi comments on camera preview, settings and light changes. Very dark preview frames can prompt one local remark per dark episode. No preview frame is sent to AI for this feature. Auto remarks can be disabled independently.</p>
         <p>Text appears before speech generation. Tap Spoken replies on the Voice screen to mute answers without turning off speech recognition. The microphone is not automatically opened at boot. If sound is missing, test the offline speaker tone first, then the selected LocalAI voice on the Voice &amp; profile page.</p>
       </div>
       <div class="gesture-strip">

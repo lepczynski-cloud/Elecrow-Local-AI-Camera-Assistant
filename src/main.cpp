@@ -61,6 +61,21 @@ uint32_t lastPreviewErrorAt = 0;
 uint32_t lastInteractionAt = 0;
 uint32_t captureConfirmStartedAt = 0;
 uint8_t lastCaptureCountdown = 255;
+// One pending automatic remark. No background microphone, network or audio task.
+bool remarkPending = false;
+PersonalityEvent pendingRemark = PersonalityEvent::Boot;
+UiScreen remarkScreen = UiScreen::Home;
+uint32_t remarkQueuedAt = 0;
+uint32_t lastRemarkAt = 0;
+bool remarkSpokenBefore = false;
+uint8_t darkFrames = 0;
+uint8_t brightFrames = 0;
+bool darkRemarkIssued = false;
+
+void resetLensState() {
+  darkFrames = brightFrames = 0;
+  darkRemarkIssued = false;
+}
 
 enum class ConversationKind : uint8_t { None, Vision, Voice };
 enum class PendingCapturePurpose : uint8_t { None, Vision, Voice };
@@ -112,24 +127,13 @@ String languageCode() {
   return String(assistantLanguageCode(settingsStore.current().assistantLanguage));
 }
 
-String greetingText() {
-  const bool playful = settingsStore.current().playfulPersonality;
-  if (polishLanguage()) {
-    return playful ? "Cześć! Jestem gotowa. Co dziś kombinujemy?"
-                   : "Cześć! Jestem gotowa do pomocy.";
-  }
-  return playful ? "Hello! I'm ready. What are we up to today?"
-                 : "Hello! I'm ready to help.";
+String eventText(PersonalityEvent event) {
+  const DeviceSettings& settings = settingsStore.current();
+  return personalityLine(event, settings.assistantLanguage, settings.playfulPersonality, esp_random());
 }
 
-String idleFarewell() {
-  if (settingsStore.current().playfulPersonality) {
-    return polishLanguage() ? "Chyba czas na przerwę. Będę tutaj. Nawet nie mam dokąd pójść."
-                            : "Time for a little break. I'll be right here. It's not like I can walk away.";
-  }
-  return polishLanguage() ? "Przestaję słuchać. Będę tutaj, gdy mnie potrzebujesz."
-                          : "I'll stop listening now. I'm right here when you need me.";
-}
+String greetingText() { return eventText(PersonalityEvent::Greeting); }
+String idleFarewell() { return eventText(PersonalityEvent::Idle); }
 
 bool spokenRepliesEnabled() {
   return settingsStore.current().spokenReplies;
@@ -140,7 +144,10 @@ UiAssistantState assistantUiState() {
   UiAssistantState state;
   state.model = settings.aiModel;
   state.visionModel = settings.visionModel;
-  state.activeVoice = settings.usesLocalAi() ? settings.activeTtsVoice() : String("Gateway voice");
+  state.activeVoice = !settings.usesLocalAi() ? String("Gateway voice")
+      : settings.activeTtsModel() == "qwen3-tts-cpp-1.7b-voicedesign" ? String("Designed voice")
+      : polishLanguage() ? settings.activeTtsModel() : settings.activeTtsVoice();
+  state.eventRemarks = settings.eventRemarks;
   state.modelNotice = modelNotice;
   state.speechNotice = speechNotice;
   state.directBackend = settings.usesLocalAi();
@@ -192,12 +199,14 @@ void applyControls() {
                 static_cast<unsigned>(controls.rgbPreset));
 }
 
-void saveControls() {
+bool saveControls() {
   String error;
   if (!settingsStore.saveControls(controls.brightness, controls.volume,
                                   controls.whiteLed, controls.rgbPreset, error)) {
     Serial.println("[settings] control save failed: " + error);
+    return false;
   }
+  return true;
 }
 
 
@@ -483,7 +492,7 @@ bool playAudioId(const String& audioId, bool& interrupted) {
   return true;
 }
 
-bool speakText(const String& text, bool& interrupted) {
+bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs = 0) {
   interrupted = false;
   if (!spokenRepliesEnabled() || controls.volume == 0 || text.length() == 0) return true;
   // Model discovery is advisory. A stale list must not suppress a valid speech
@@ -504,7 +513,7 @@ bool speakText(const String& text, bool& interrupted) {
   String audioId;
   String error;
   const uint32_t started = millis();
-  if (!localAi.synthesize(speech, languageCode(), false, audioId, error)) {
+  if (!localAi.synthesize(speech, languageCode(), false, audioId, error, timeoutMs)) {
     Serial.println("[audio] local TTS unavailable: " + error);
     services.ttsCheck = true;
     speechNotice = "TTS: " + error;
@@ -515,6 +524,54 @@ bool speakText(const String& text, bool& interrupted) {
                 static_cast<unsigned long>(millis() - started));
   // Cancellation during WAV playback also ends continuous conversation.
   return playAudioId(audioId, interrupted);
+}
+
+// Automatic speech is optional, direct-LocalAI only, and never starts the mic.
+// A tap or screen transition before the debounce expires cancels stale remarks.
+bool queueRemark(const PersonalityEvent event) {
+  const DeviceSettings& settings = settingsStore.current();
+  if (!settingsReady || !settings.usesLocalAi() || !settings.eventRemarks ||
+      !settings.spokenReplies || !controls.volume || !clientReady || !gatewayReady ||
+      !services.tts || services.ttsCheck || WiFi.status() != WL_CONNECTED ||
+      voiceSessionActive || standbyActive || busy ||
+      (event != PersonalityEvent::Boot && !settings.playfulPersonality)) return false;
+  if (event == PersonalityEvent::DarkLens && remarkPending) return false;
+  if (remarkSpokenBefore && millis() - lastRemarkAt < 8000U) return false;
+  pendingRemark = event;
+  remarkScreen = display.screen();
+  remarkQueuedAt = millis();
+  remarkPending = true;
+  return true;
+}
+
+void processRemark() {
+  if (!remarkPending || millis() - remarkQueuedAt < 450U) return;
+  remarkPending = false;
+  const DeviceSettings& settings = settingsStore.current();
+  if (display.screen() != remarkScreen || busy || standbyActive || voiceSessionActive ||
+      pendingCapturePurpose != PendingCapturePurpose::None || !settings.eventRemarks ||
+      !settings.spokenReplies || !controls.volume || !gatewayReady || !services.tts ||
+      services.ttsCheck || WiFi.status() != WL_CONNECTED ||
+      (pendingRemark != PersonalityEvent::Boot && !settings.playfulPersonality)) return;
+  const String line = eventText(pendingRemark);
+  if (!line.length()) return;
+  busy = true;
+  bool interrupted = false;
+  Serial.println("[voice] automatic remark");
+  // Shorter socket inactivity timeout for incidental comments; ordinary speech
+  // retains the existing timeout. VoiceDesign may need longer on first load.
+  speakText(line, interrupted, pendingRemark == PersonalityEvent::Boot ? 0 : 12000);
+  busy = false;
+  lastRemarkAt = millis();
+  remarkSpokenBefore = true;
+}
+
+void syncSelectedTts() {
+  if (!settingsStore.current().usesLocalAi()) return;
+  services.tts = gatewayReady && localAi.hasModelList() &&
+      localAi.isModelListed(settingsStore.current().activeTtsModel());
+  services.ttsCheck = false;
+  speechNotice = services.tts ? "Test the selected voice." : "Check TTS model in Setup AP.";
 }
 
 void scheduleNextVoiceListen(const uint32_t delayMs =
@@ -578,6 +635,8 @@ void presentLocalVoiceResult(const String& transcript, const String& answer) {
 }
 
 void enterStandby() {
+  remarkPending = false;
+  resetLensState();
   Serial.println("[standby] entering low-activity display mode");
   stopVoiceSession();
   previewEnabled = false;
@@ -973,6 +1032,7 @@ void listenForOneUtterance() {
 }
 
 void setControlAndRedraw(const UiAction action) {
+  const UiControlState previous = controls;
   switch (action) {
     case UiAction::BrightnessDown:
       controls.brightness = controls.brightness <= 10
@@ -1019,13 +1079,19 @@ void setControlAndRedraw(const UiAction action) {
   }
 
   applyControls();
-  saveControls();
+  const bool saved = saveControls();
   switch (display.screen()) {
     case UiScreen::Brightness: display.showBrightness(controls); break;
     case UiScreen::Volume: display.showVolume(controls); break;
     case UiScreen::WhiteLed: display.showWhiteLed(controls); break;
     case UiScreen::Rgb: display.showRgb(controls); break;
     default: break;
+  }
+  if (saved && (previous.brightness != controls.brightness || previous.volume != controls.volume ||
+      previous.whiteLed != controls.whiteLed || previous.rgbPreset != controls.rgbPreset)) {
+    queueRemark(action == UiAction::ToggleWhiteLed
+        ? (controls.whiteLed ? PersonalityEvent::LightOn : PersonalityEvent::LightOff)
+        : PersonalityEvent::Saved);
   }
 }
 
@@ -1036,6 +1102,7 @@ bool updateAssistantPreferences(const String& model,
                                 const uint8_t standbyMinutes) {
   String error;
   const bool modelChanged = model != settingsStore.current().aiModel;
+  const bool languageChanged = language != settingsStore.current().assistantLanguage;
   if (!settingsStore.saveAssistantPreferences(
           model, language, continuousConversation, visionAutoApply,
           standbyMinutes, error)) {
@@ -1048,6 +1115,9 @@ bool updateAssistantPreferences(const String& model,
     clientReady = localAi.begin(settingsStore.current(), error);
     gatewayReady = false;
     refreshGateway(false);
+  } else if (languageChanged) {
+    localAi.applyLanguage(language);
+    syncSelectedTts();
   }
   return true;
 }
@@ -1070,7 +1140,7 @@ void cycleModel() {
       current.visionAutoApply, current.standbyMinutes);
 }
 
-void cycleSavedModel(const bool vision) {
+bool cycleSavedModel(const bool vision) {
   const DeviceSettings& current = settingsStore.current();
   const String active = vision ? current.visionModel : current.aiModel;
   const String list = vision ? current.visionFavorites : current.chatFavorites;
@@ -1083,12 +1153,12 @@ void cycleSavedModel(const bool vision) {
   }
   if (next == active) {
     modelNotice = "No other saved model. Edit in Setup AP or refresh.";
-    return;
+    return false;
   }
   String error;
   if (!settingsStore.saveModelSelection(vision, next, error)) {
     modelNotice = error;
-    return;
+    return false;
   }
   if (vision) services.visionCheck = false;
   else services.chatCheck = false;
@@ -1097,6 +1167,7 @@ void cycleSavedModel(const bool vision) {
   const bool online = refreshGateway(false);
   const bool listed = vision ? services.vision : services.ai;
   modelNotice = online && listed ? "Selected and saved" : "Saved; check model / API";
+  return true;
 }
 
 void cycleStandbyTimeout() {
@@ -1147,6 +1218,7 @@ uint8_t primaryScreenIndex(const UiScreen screen) {
 
 void openPrimaryScreen(const uint8_t requestedIndex) {
   const uint8_t index = requestedIndex % 4U;
+  resetLensState();
   previewEnabled = false;
   stopVoiceSession();
   clearPendingCapture();
@@ -1160,6 +1232,7 @@ void openPrimaryScreen(const uint8_t requestedIndex) {
         firstPreviewFrameLogged = false;
         display.showCamera(true, services,
                            "Preview remains local until Analyze.");
+        queueRemark(PersonalityEvent::CameraOpen);
       }
       break;
     case 1:
@@ -1252,6 +1325,7 @@ void handleBackAction() {
 void processUiAction(const UiAction action) {
   if (action == UiAction::None || fatalStartupError) return;
   noteInteraction();
+  remarkPending = false;
 
   if (action == UiAction::Wake) {
     wakeFromStandby();
@@ -1290,9 +1364,11 @@ void processUiAction(const UiAction action) {
       break;
     case UiAction::TogglePreview:
       previewEnabled = !previewEnabled;
+      resetLensState();
       display.showCamera(previewEnabled, services,
                          previewEnabled ? "Live preview is active."
                                         : "Preview paused.");
+      if (previewEnabled) queueRemark(PersonalityEvent::CameraOpen);
       break;
     case UiAction::ConfirmAnalyze:
       confirmPendingCapture();
@@ -1357,10 +1433,11 @@ void processUiAction(const UiAction action) {
           current.assistantLanguage == AssistantLanguage::English
               ? AssistantLanguage::Polish
               : AssistantLanguage::English;
-      updateAssistantPreferences(
+      const bool saved = updateAssistantPreferences(
           current.aiModel, next, current.continuousConversation,
           current.visionAutoApply, current.standbyMinutes);
       display.showAssistantSettings(assistantUiState());
+      if (saved) queueRemark(PersonalityEvent::Saved);
       break;
     }
     case UiAction::OpenModelSettings:
@@ -1373,10 +1450,12 @@ void processUiAction(const UiAction action) {
     case UiAction::NextModel:
     case UiAction::NextVisionModel: {
       const bool modelPage = display.screen() == UiScreen::ModelSettings;
-      if (settingsStore.current().usesLocalAi()) cycleSavedModel(action == UiAction::NextVisionModel);
+      bool saved = false;
+      if (settingsStore.current().usesLocalAi()) saved = cycleSavedModel(action == UiAction::NextVisionModel);
       else cycleModel();
       if (modelPage) display.showModelSettings(assistantUiState());
       else display.showAssistantSettings(assistantUiState());
+      if (saved) queueRemark(PersonalityEvent::Model);
       break;
     }
     case UiAction::RefreshModelList:
@@ -1404,10 +1483,10 @@ void processUiAction(const UiAction action) {
         busy = true;
         display.showBusy("VOICE TEST", "Requesting selected TTS voice...");
         bool interrupted = false;
-        const String test = polishLanguage() ? String("To jest test głosu.")
-            : settingsStore.current().playfulPersonality
-                ? String("Hello there. Nice to finally be heard.")
-                : String("Hello. This is a voice test.");
+        const String test = settingsStore.current().playfulPersonality
+            ? eventText(PersonalityEvent::Profile)
+            : polishLanguage() ? String("Cześć. To jest test głosu.")
+                               : String("Hello. This is a voice test.");
         speakText(test, interrupted);
         busy = false;
         noteInteraction();
@@ -1428,31 +1507,47 @@ void processUiAction(const UiAction action) {
         break;
       }
       localAi.applyVoiceProfile(playful);
-      speechNotice = spoken ? "Test the selected voice." : "Spoken replies disabled.";
+      if (action == UiAction::TogglePersonality) syncSelectedTts();
+      if (!spoken) speechNotice = "Spoken replies disabled.";
       if (display.screen() == UiScreen::Voice) {
         display.showVoice(services, includeCameraInVoice, false,
                           spoken ? "Spoken answers enabled" : "Text answers only", spoken);
       } else {
         display.showSpeechSettings(assistantUiState());
       }
+      if (spoken && playful) queueRemark(PersonalityEvent::Profile);
+      break;
+    }
+    case UiAction::ToggleEventRemarks: {
+      String error;
+      const bool enabled = !settingsStore.current().eventRemarks;
+      if (!settingsStore.saveEventRemarks(enabled, error)) {
+        showRecoverableError(error);
+        break;
+      }
+      speechNotice = enabled ? "Automatic remarks enabled." : "Automatic remarks disabled.";
+      display.showSpeechSettings(assistantUiState());
+      if (enabled) queueRemark(PersonalityEvent::Saved);
       break;
     }
     case UiAction::ToggleContinuous: {
       const DeviceSettings current = settingsStore.current();
-      updateAssistantPreferences(
+      const bool saved = updateAssistantPreferences(
           current.aiModel, current.assistantLanguage,
           !current.continuousConversation, current.visionAutoApply,
           current.standbyMinutes);
       display.showBehaviorSettings(assistantUiState());
+      if (saved) queueRemark(PersonalityEvent::Saved);
       break;
     }
     case UiAction::ToggleVisionAutoApply: {
       const DeviceSettings current = settingsStore.current();
-      updateAssistantPreferences(
+      const bool saved = updateAssistantPreferences(
           current.aiModel, current.assistantLanguage,
           current.continuousConversation, !current.visionAutoApply,
           current.standbyMinutes);
       display.showBehaviorSettings(assistantUiState());
+      if (saved) queueRemark(PersonalityEvent::Saved);
       break;
     }
     case UiAction::CycleStandby:
@@ -1480,6 +1575,8 @@ void processUiAction(const UiAction action) {
           lastPreviewAt = 0;
           display.showCamera(true, services,
                              "Frame a new view, then tap Analyze.");
+          resetLensState();
+          queueRemark(PersonalityEvent::CameraOpen);
         }
       }
       break;
@@ -1487,6 +1584,23 @@ void processUiAction(const UiAction action) {
     case UiAction::Wake:
       break;
   }
+}
+
+// Cheap local RGB565 sampling; darkness is not proof of an obstructed lens.
+// The reaction is once per sustained dark episode, not on every black frame.
+bool isVeryDarkRgb565(const uint8_t* pixels, const size_t bytes,
+                      const uint16_t width, const uint16_t height) {
+  if (!pixels || !width || !height || static_cast<size_t>(width) * height > bytes / 2U) return false;
+  unsigned dark = 0;
+  for (unsigned y = 0; y < 8; ++y) {
+    for (unsigned x = 0; x < 8; ++x) {
+      const size_t i = 2U * (static_cast<size_t>((2U*y+1U)*height/16U) * width + (2U*x+1U)*width/16U);
+      const uint16_t pixel = (static_cast<uint16_t>(pixels[i]) << 8U) | pixels[i+1];
+      if (((pixel >> 11U) & 31U) <= 3U && ((pixel >> 5U) & 63U) <= 6U &&
+          (pixel & 31U) <= 3U) ++dark;
+    }
+  }
+  return dark >= 60;
 }
 
 void updatePreview() {
@@ -1509,7 +1623,20 @@ void updatePreview() {
   const uint16_t frameHeight = static_cast<uint16_t>(frame->height);
   const bool rendered =
       display.drawCameraFrame(frame->buf, frameWidth, frameHeight);
+  const bool dark = rendered && isVeryDarkRgb565(frame->buf, frame->len, frameWidth, frameHeight);
   camera.releaseFrame(frame);
+  if (rendered && settingsStore.current().playfulPersonality && settingsStore.current().eventRemarks) {
+    if (dark) {
+      brightFrames = 0;
+      if (darkFrames < 8) ++darkFrames;
+      if (darkFrames >= 8 && !darkRemarkIssued && queueRemark(PersonalityEvent::DarkLens)) darkRemarkIssued = true;
+    } else {
+      darkFrames = 0;
+      if (brightFrames < 4) ++brightFrames;
+      if (brightFrames >= 4) darkRemarkIssued = false;
+      if (remarkPending && pendingRemark == PersonalityEvent::DarkLens) remarkPending = false;
+    }
+  }
   if (rendered && !firstPreviewFrameLogged) {
     firstPreviewFrameLogged = true;
     Serial.printf("[camera] first preview frame rendered: %ux%u\n",
@@ -1694,6 +1821,7 @@ void setup() {
   lastRuntimeLogAt = millis();
   lastInteractionAt = millis();
   logRuntime("setup complete");
+  queueRemark(PersonalityEvent::Boot);
 }
 
 void loop() {
@@ -1727,6 +1855,7 @@ void loop() {
     listenForOneUtterance();
   }
 
+  processRemark();
   processStandbyTimer();
 
   const uint32_t now = millis();

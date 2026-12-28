@@ -38,6 +38,7 @@ class LocalAiClient {
   bool hasModelList() const { return modelListValid_; }
   bool isModelListed(const String& model) const;
   void applyVoiceProfile(bool playful) { settings_.playfulPersonality = playful; }
+  void applyLanguage(AssistantLanguage language) { settings_.assistantLanguage = language; }
 
   bool uploadImage(const uint8_t* data, size_t size, String& blobId,
                    String& error);
@@ -54,7 +55,8 @@ class LocalAiClient {
            const String& prompt, const String& model, const String& language,
            bool synthesize, AssistantResponse& response, String& error);
   bool synthesize(const String& text, const String& language,
-                  bool appendFollowUp, String& audioId, String& error);
+                  bool appendFollowUp, String& audioId, String& error,
+                  uint16_t timeoutMs = 0);
   bool downloadAudio(const String& audioId, OwnedBuffer& wav, String& error);
 
   bool usesTls() const { return settings_.useTls; }
@@ -78,7 +80,8 @@ class LocalAiClient {
                  const String& model, const String& language,
                  AssistantResponse& response, String& error);
   bool directSynthesize(const String& text, const String& language,
-                        bool appendFollowUp, String& audioId, String& error);
+                        bool appendFollowUp, String& audioId, String& error,
+                        uint16_t timeoutMs = 0);
   bool directStringRequest(const String& method, const String& path,
                            const char* contentType, const uint8_t* body,
                            size_t bodySize, String& responseBody,
@@ -86,7 +89,7 @@ class LocalAiClient {
   bool directBinaryPost(const String& path, const char* contentType,
                         const uint8_t* body, size_t bodySize,
                         size_t maximumBytes, OwnedBuffer& output,
-                        String& error);
+                        String& error, uint16_t timeoutMs = 0);
   bool rawFrameToJpeg(const uint8_t* data, size_t size, OwnedBuffer& jpeg,
                       String& error);
   bool copyToPsram(const uint8_t* data, size_t size, OwnedBuffer& output,

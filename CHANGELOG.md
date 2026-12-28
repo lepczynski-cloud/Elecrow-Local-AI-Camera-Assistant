@@ -1,9 +1,17 @@
 # Changelog
 
+## 0.8.6
+
+- introduced Vivi, an original Playful character with 190 bilingual short reply and UI-event variants, optional startup introduction, rate-limited settings and camera remarks, and a local dark-preview heuristic;
+- default English voices are now `eponine` (Playful) and `alba` (Neutral); migrated old built-in presets without resetting custom model choices or NVS;
+- added independent English profile model/voice settings and Polish TTS routing, with optional Piper Gosia setup and English VoiceDesign support;
+- added a persistent Auto remarks switch, separate from spoken replies; retained speaker tests, saved model favorites and continuous conversation controls;
+- preserved the working audio, camera, pins, partitions, dependencies, photos, other project links and Cloudflare-only installer build.
+
 ## 0.8.5
 
 - added saved chat and vision model lists (up to eight IDs per role) in the existing Setup AP, with touchscreen cycling and installed-list refresh;
-- added a dedicated Models screen and a Voice & profile screen, with persistent Playful (Pocket TTS `alba`) and Neutral (`marius`) voice/personality profiles;
+- added a dedicated Models screen and a Voice & profile screen, with persistent Playful and Neutral voice/personality profiles (superseded by the v0.8.6 presets);
 - extended the original witty, cheeky replies and prompt, without copying third-party voices or recordings;
 - removed stale model-discovery gating of TTS, added speech endpoint fallback for HTTP 404/405, and retained playback errors on the Voice & profile screen;
 - accepted bounded PCM16/24/32 and float32 WAV files, including compatible extensible WAV, duplicated mono into both I2S output slots, and drained the speaker before muting;

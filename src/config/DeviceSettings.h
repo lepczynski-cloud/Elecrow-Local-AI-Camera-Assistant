@@ -66,13 +66,26 @@ struct DeviceSettings {
   String aiModel = "gemma-4-e2b-it-qat-q4_0";  // General text chat
   String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
-  String ttsModel = "pocket-tts";
-  String ttsVoice = "alba";  // Playful profile
-  String neutralTtsVoice = "marius";
+  String ttsModel = "pocket-tts";  // Neutral English model
+  String playfulTtsModel = "pocket-tts";
+  String ttsVoice = "eponine";  // Playful English profile
+  String neutralTtsVoice = "alba";
+  String polishTtsModel = "piper-pl-gosia";
+  String polishTtsVoice = "default";  // Use the Polish model's own speaker
+  bool eventRemarks = true;  // Boot introduction and optional Playful UI remarks
   String chatFavorites;   // canonical comma-separated IDs, includes selected model
   String visionFavorites;
+  const String& ttsModelForLanguage(bool polish) const {
+    return polish ? polishTtsModel : (playfulPersonality ? playfulTtsModel : ttsModel);
+  }
+  const String& ttsVoiceForLanguage(bool polish) const {
+    return polish ? polishTtsVoice : (playfulPersonality ? ttsVoice : neutralTtsVoice);
+  }
+  const String& activeTtsModel() const {
+    return ttsModelForLanguage(assistantLanguage == AssistantLanguage::Polish);
+  }
   const String& activeTtsVoice() const {
-    return playfulPersonality ? ttsVoice : neutralTtsVoice;
+    return ttsVoiceForLanguage(assistantLanguage == AssistantLanguage::Polish);
   }
   AssistantLanguage assistantLanguage = AssistantLanguage::English;
   bool spokenReplies = true;
@@ -110,6 +123,7 @@ class DeviceSettingsStore {
                                uint8_t step);
   static constexpr uint8_t MAX_SAVED_MODELS = 8;
 
+  bool saveEventRemarks(bool enabled, String& error);
   bool saveSpeechPreferences(bool spokenReplies, bool playfulPersonality,
                              String& error);
 

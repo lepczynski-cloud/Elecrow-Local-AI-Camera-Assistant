@@ -2,7 +2,7 @@
 
 **Local Vision** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.8.5**
+Current release: **v0.8.6**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -46,7 +46,7 @@ This repository contains only the device firmware, its temporary setup portal, t
 - general voice questions without an image
 - spoken answers enabled by default when a compatible TTS model is available, with a saved touchscreen mute toggle
 - the previous answer remains visible while listening for a follow-up; the microphone closes after about 20 seconds without detected speech
-- Neutral and Playful voice/personality profiles, with original on-device greetings, jokes and gentle teasing in English and Polish
+- Neutral and Vivi (Playful) profiles, with original bilingual greetings, cheeky jokes and optional boot, menu and camera remarks
 - Saved chat and vision model favorites, selectable on the touchscreen
 - Separate offline speaker-tone and LocalAI voice tests
 - display text before synthesizing speech, with bounded LocalAI chat retries and separate chat, vision and voice status
@@ -183,9 +183,11 @@ Open **Models** in the LocalAI web interface and install:
 | Vision | `moondream2-20250414` |
 | Speech-to-text | `whisper-1` |
 | Text-to-speech | `pocket-tts` |
-| Pocket TTS voices | `alba` (Playful), `marius` (Neutral) |
+| Pocket TTS voices (English) | `eponine` (Playful), `alba` (Neutral) |
+| Optional expressive English TTS | `qwen3-tts-cpp-1.7b-voicedesign` |
+| Polish TTS (install separately) | `piper-pl-gosia`, voice `default` |
 
-These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` is a voice name, not a separate model.
+These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` and `eponine` are voice names, not separate models.
 
 Pocket TTS is a lightweight English example. For Polish speech output, install a LocalAI TTS model that supports Polish, then enter that model and its supported voice in the camera portal. Vision and transcription can still work when TTS is not installed.
 
@@ -216,7 +218,7 @@ The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080`
 7. Select **LocalAI direct**.
 8. Enter the server private IPv4 address and port `8080`.
 9. Enter the optional LocalAI API key (leave it empty if authentication is disabled). Tap **Detect LocalAI / load models** to test the connection from the camera itself and populate the installed model lists. Successful discovery selects LocalAI direct in the form, but does not save anything until you confirm.
-10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Add favorite chat and vision IDs from the installed lists (up to eight per role, including the selected ID). Enter supported voices for both profiles, such as `alba` and `marius` for Pocket TTS.
+10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Add favorite chat and vision IDs from the installed lists (up to eight per role, including the selected ID). Enter the model and voice for each English profile, and the separate Polish TTS model and voice. See [language and voice setup](docs/LOCALAI_SETUP.md#english-and-polish).
 11. If the camera is not connected to its saved Wi-Fi yet, enter the model IDs manually, save, then reopen Setup AP to discover models. Optionally edit the device name, AP name and AP password.
 12. Select **Save and restart**. On the camera, open **Settings > Network + health > Check services**. The API connection and the four model names are checked independently using `/v1/models`.
 
@@ -238,7 +240,9 @@ Open **Voice > Start conversation**. Audio output is enabled by default; tap **S
 
 The answer appears as soon as LocalAI returns its final text, before TTS is requested. In continuous mode, a small status line shows when the mic is on, recording, transcribing or preparing speech. After about 20 seconds without detected speech, the device closes the mic and, if audio is enabled and TTS works, says it will be nearby. The last answer stays on screen until the next answer or standby. Tap **Ask again** to start a new listening session. A touch or BOOT stops active recording or playback; in-flight HTTP requests are still synchronous and may need to finish first.
 
-**Profile: Playful** is enabled by default for new installations. It pairs the built-in Pocket TTS voice `alba` with warm, witty, gently sarcastic replies and occasional non-explicit flirting when invited. **Neutral** uses `marius` and a straightforward response style. Tap the profile row in **Settings > Assistant > Voice & behavior > Voice & profile** to switch. Existing installations retain their saved personality choice and custom voice; both voice IDs can be changed independently in Setup AP. Other TTS backends require their own compatible voices. The compatibility gateway controls its own voice.
+**Profile: Playful** (Vivi) is the default for new installations. It uses Pocket TTS `eponine` as a lightweight English voice, with cheeky double meanings, quick comebacks and light flirtation without profanity. **Neutral** uses the existing `alba` English voice and straightforward replies. For more expressive speech, install LocalAI's optional `qwen3-tts-cpp-1.7b-voicedesign` model and select it only for Playful in Setup AP. The camera supplies an original voice-style description, not a cloned reference voice. Voice quality and latency depend on the backend; audition using Test selected voice. English and Polish TTS are configured independently. For Polish, install `piper-pl-gosia` as described in the [LocalAI setup guide](docs/LOCALAI_SETUP.md#konfiguracja-po-polsku); English Pocket TTS is not used as a fallback. The old English presets migrate automatically; custom choices and the active personality are preserved. The compatibility gateway controls its own voice.
+
+In **Settings > Assistant > Voice & behavior > Voice & profile**, switch **Auto remarks** on/off independently of spoken answers. When enabled (default), the direct LocalAI assistant says a short introduction after boot if its TTS is available. Vivi also makes occasional remarks when opening the camera, saving options or switching lights/models. Sustained very dark preview frames can trigger one playful comment per dark episode; darkness is only a local brightness heuristic, not proof of an obstructed lens. Automatic speech does not enable the microphone or send preview frames to LocalAI. Remarks are debounced and rate-limited (at least eight seconds apart), and can be skipped during busy operations or when TTS is unavailable. The UI remains serial while the speech request is in flight; for faster menu interaction disable Auto remarks, especially with larger TTS models.
 
 Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?`, `Flirt with me` or `You are cute` (Polish equivalents: `Cześć`, `Opowiedz mi żart`, `Dogryź mi`, `Jak się masz?`, `Jesteś urocza`). These complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. No third-party voice recordings are bundled.
 

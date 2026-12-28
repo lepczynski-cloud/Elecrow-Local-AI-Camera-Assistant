@@ -406,7 +406,7 @@ bool LocalAiClient::directHealthCheck(String& error) {
   capabilities_.aiReady = modelListContains(models, settings_.aiModel);
   capabilities_.visionReady = modelListContains(models, settings_.visionModel);
   capabilities_.sttReady = modelListContains(models, settings_.sttModel);
-  capabilities_.ttsReady = modelListContains(models, settings_.ttsModel);
+  capabilities_.ttsReady = modelListContains(models, settings_.activeTtsModel());
 
   if (!capabilities_.aiReady) {
     capabilities_.aiError = "Chat model not listed: " + settings_.aiModel;
@@ -419,7 +419,7 @@ bool LocalAiClient::directHealthCheck(String& error) {
   }
   if (!capabilities_.ttsReady) {
     if (capabilities_.voiceError.length()) capabilities_.voiceError += "; ";
-    capabilities_.voiceError += "TTS model not listed: " + settings_.ttsModel;
+    capabilities_.voiceError += "TTS model not listed: " + settings_.activeTtsModel();
   }
   // A listed model is not a guarantee of inference readiness or modality.
   // Chat, vision, transcription and speech report their own runtime errors.
@@ -847,14 +847,14 @@ bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
 
 bool LocalAiClient::synthesize(const String& text, const String& language,
                                const bool appendFollowUp, String& audioId,
-                               String& error) {
+                               String& error, const uint16_t timeoutMs) {
   audioId = "";
   if (text.length() == 0 || text.length() > 1200) {
     error = "Invalid speech text length.";
     return false;
   }
   if (settings_.backend == AiBackend::LocalAi) {
-    return directSynthesize(text, language, appendFollowUp, audioId, error);
+    return directSynthesize(text, language, appendFollowUp, audioId, error, timeoutMs);
   }
 
   JsonDocument requestDocument;
@@ -892,7 +892,8 @@ bool LocalAiClient::synthesize(const String& text, const String& language,
 bool LocalAiClient::directSynthesize(const String& text,
                                      const String& language,
                                      const bool appendFollowUp,
-                                     String& audioId, String& error) {
+                                     String& audioId, String& error,
+                                     const uint16_t timeoutMs) {
   String speechText = text;
   if (appendFollowUp) {
     speechText += language == "pl"
@@ -901,9 +902,27 @@ bool LocalAiClient::directSynthesize(const String& text,
   }
 
   JsonDocument request;
-  request["model"] = settings_.ttsModel;
+  const bool polish = language == "pl";
+  const String& model = settings_.ttsModelForLanguage(polish);
+  const String& voice = settings_.ttsVoiceForLanguage(polish);
+  if (polish && model == "pocket-tts") {
+    error = "Pocket TTS English cannot read Polish. Set a Polish TTS model in Setup AP.";
+    return false;
+  }
+  request["model"] = model;
   request["input"] = speechText;
-  request["voice"] = settings_.activeTtsVoice();
+  const bool voiceDesign = !polish && model == "qwen3-tts-cpp-1.7b-voicedesign";
+  if (voiceDesign) {
+    request["language"] = "en";
+    request["instructions"] = settings_.playfulPersonality
+        ? "An original adult female voice, warm and bright, with lively intonation, confident teasing, playful mock exasperation and dry comedic timing. Speak naturally and clearly."
+        : "An original adult female voice with a warm, calm and clear speaking style.";
+  } else {
+    // A single-speaker Piper config needs no reference voice. Never pass an
+    // English Pocket voice ID to a different Polish model.
+    if (voice != "default") request["voice"] = voice;
+    if (model.startsWith("qwen3-tts-cpp")) request["language"] = language;
+  }
   request["response_format"] = "wav";
   String requestBody;
   serializeJson(request, requestBody);
@@ -913,13 +932,13 @@ bool LocalAiClient::directSynthesize(const String& text,
           "/v1/audio/speech", "application/json",
           reinterpret_cast<const uint8_t*>(requestBody.c_str()),
           requestBody.length(), app_config::MAX_WAV_DOWNLOAD_BYTES, generated,
-          error)) {
+          error, timeoutMs)) {
     if (lastHttpStatus_ != 404 && lastHttpStatus_ != 405) return false;
     Serial.println("[local-ai] speech route unavailable; trying /tts once");
     error = "";
     if (!directBinaryPost("/tts", "application/json",
             reinterpret_cast<const uint8_t*>(requestBody.c_str()), requestBody.length(),
-            app_config::MAX_WAV_DOWNLOAD_BYTES, generated, error)) return false;
+            app_config::MAX_WAV_DOWNLOAD_BYTES, generated, error, timeoutMs)) return false;
   }
   if (generated.size() <= 44 ||
       std::memcmp(generated.data(), "RIFF", 4) != 0 ||
@@ -927,8 +946,8 @@ bool LocalAiClient::directSynthesize(const String& text,
     error = "LocalAI returned audio that is not a PCM WAV file.";
     return false;
   }
-  Serial.printf("[local-ai] speech WAV received: %u bytes, voice=%s\n",
-                static_cast<unsigned>(generated.size()), settings_.activeTtsVoice().c_str());
+  Serial.printf("[local-ai] speech WAV received: %u bytes, model=%s, voice=%s\n",
+                static_cast<unsigned>(generated.size()), model.c_str(), voiceDesign ? "voice design" : voice.c_str());
   directSpeechWav_ = std::move(generated);
   audioId = kDirectSpeechId;
   return true;
@@ -1093,7 +1112,8 @@ bool LocalAiClient::directBinaryPost(const String& path,
                                      const uint8_t* body,
                                      const size_t bodySize,
                                      const size_t maximumBytes,
-                                     OwnedBuffer& output, String& error) {
+                                     OwnedBuffer& output, String& error,
+                                     const uint16_t timeoutMs) {
   output.reset();
   lastHttpStatus_ = 0;
   if (!ready_ || settings_.backend != AiBackend::LocalAi) {
@@ -1104,7 +1124,7 @@ bool LocalAiClient::directBinaryPost(const String& path,
   WiFiClient client;
   HTTPClient http;
   http.setConnectTimeout(app_config::SERVER_CONNECT_TIMEOUT_MS);
-  http.setTimeout(app_config::SERVER_REQUEST_TIMEOUT_MS);
+  http.setTimeout(timeoutMs ? timeoutMs : app_config::SERVER_REQUEST_TIMEOUT_MS);
   http.setReuse(false);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, baseUrl_ + path)) {

@@ -28,6 +28,15 @@ struct DeviceCommand {
 bool parseDeviceCommand(const String& transcript, AssistantLanguage language,
                         DeviceCommand& command);
 
+// Original short lines for explicit UI events. These only produce text;
+// the caller controls speech, microphone state and rate limiting.
+enum class PersonalityEvent : uint8_t {
+  Boot, Greeting, Idle, CameraOpen, DarkLens, Saved, LightOn, LightOff,
+  Profile, Model
+};
+String personalityLine(PersonalityEvent event, AssistantLanguage language,
+                       bool playful, uint32_t variant);
+
 // Exact short phrases only; no model inference, hardware side effects or vision.
 bool quickAssistantReply(const String& transcript, AssistantLanguage language,
                          bool playful, uint32_t variant, String& answer);

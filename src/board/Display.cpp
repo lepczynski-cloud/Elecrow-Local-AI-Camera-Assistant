@@ -520,15 +520,17 @@ void Display::showSpeechSettings(const UiAssistantState& assistant) {
   assistant_ = assistant;
   drawBackground();
   drawHeader("VOICE PROFILE", "Speech and speaker tests", true);
-  drawButton(10, 48, 220, 39,
+  drawButton(10, 48, 220, 32,
              assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
              ICON_VOLUME, true, assistant.spokenReplies);
-  drawButton(10, 91, 220, 50, assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
+  drawButton(10, 84, 220, 42, assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
              ICON_AI, true, assistant.playfulPersonality, assistant.activeVoice);
-  drawButton(10, 145, 220, 39, "Test speaker (tone)", ICON_VOLUME);
-  drawButton(10, 188, 220, 39, "Test selected voice", ICON_MIC);
-  drawCard(10, 231, 220, 45, kSurface, kBorder, 8);
-  drawWrapped(assistant.speechNotice, 16, 236, 208, 35, kText, 1, kSurface);
+  drawButton(10, 130, 220, 32, assistant.eventRemarks ? "Auto remarks: ON" : "Auto remarks: OFF",
+             ICON_AI, true, assistant.eventRemarks);
+  drawButton(10, 166, 220, 32, "Test speaker (tone)", ICON_VOLUME);
+  drawButton(10, 202, 220, 32, "Test selected voice", ICON_MIC);
+  drawCard(10, 238, 220, 38, kSurface, kBorder, 8);
+  drawWrapped(assistant.speechNotice, 16, 242, 208, 30, kText, 1, kSurface);
 }
 
 void Display::showNetworkSettings(const String& localIp, const String& gateway,
@@ -1387,10 +1389,11 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 10, 215, 220, 48)) return UiAction::CycleStandby;
       break;
     case UiScreen::SpeechSettings:
-      if (inside(x, y, 10, 48, 220, 39)) return UiAction::ToggleSpokenReplies;
-      if (inside(x, y, 10, 91, 220, 50)) return UiAction::TogglePersonality;
-      if (inside(x, y, 10, 145, 220, 39)) return UiAction::TestSpeaker;
-      if (inside(x, y, 10, 188, 220, 39)) return UiAction::TestSpeech;
+      if (inside(x, y, 10, 48, 220, 32)) return UiAction::ToggleSpokenReplies;
+      if (inside(x, y, 10, 84, 220, 42)) return UiAction::TogglePersonality;
+      if (inside(x, y, 10, 130, 220, 32)) return UiAction::ToggleEventRemarks;
+      if (inside(x, y, 10, 166, 220, 32)) return UiAction::TestSpeaker;
+      if (inside(x, y, 10, 202, 220, 32)) return UiAction::TestSpeech;
       break;
     case UiScreen::NetworkSettings:
       if (inside(x, y, 10, 200, 220, 35)) return UiAction::RefreshHealth;

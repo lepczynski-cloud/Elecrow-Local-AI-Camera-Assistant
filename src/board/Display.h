@@ -33,6 +33,7 @@ struct UiAssistantState {
   bool directBackend = true;
   bool spokenReplies = true;
   bool playfulPersonality = true;
+  bool eventRemarks = true;
   bool continuousConversation = true;
   bool visionAutoApply = true;
   uint8_t standbyMinutes = 2;
@@ -109,6 +110,7 @@ enum class UiAction : uint8_t {
   ToggleContinuous,
   ToggleSpokenReplies,
   TogglePersonality,
+  ToggleEventRemarks,
   ToggleVisionAutoApply,
   CycleStandby,
   RefreshHealth,
