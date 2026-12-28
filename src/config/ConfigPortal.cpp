@@ -356,6 +356,8 @@ void ConfigPortal::handleSave() {
       server_.arg("assistant_language") == "pl"
           ? AssistantLanguage::Polish
           : AssistantLanguage::English;
+  candidate.spokenReplies = server_.hasArg("spoken_replies");
+  candidate.playfulPersonality = server_.hasArg("playful_personality");
   candidate.continuousConversation = server_.hasArg("continuous_conversation");
   candidate.visionAutoApply = server_.hasArg("vision_auto_apply");
 
@@ -597,6 +599,12 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += String("<option value='pl'") +
           (settings.assistantLanguage == AssistantLanguage::Polish ? " selected" : "") +
           ">Polish</option></select>";
+  body += String("<label class='check'><input type='checkbox' name='spoken_replies' value='1'") +
+          (settings.spokenReplies ? " checked" : "") +
+          ">Speak answers with the configured TTS voice</label>";
+  body += String("<label class='check'><input type='checkbox' name='playful_personality' value='1'") +
+          (settings.playfulPersonality ? " checked" : "") +
+          ">Playful personality (gentle sarcasm and wordplay)</label>";
   body += String("<label class='check'><input type='checkbox' name='continuous_conversation' value='1'") +
           (settings.continuousConversation ? " checked" : "") +
           ">Continue listening after each answer</label>";

@@ -29,7 +29,11 @@ inline constexpr uint32_t VOICE_MAX_UTTERANCE_MS = 12000;
 inline constexpr uint32_t VOICE_END_SILENCE_MS = 900;
 inline constexpr uint32_t VOICE_MIN_SPEECH_MS = 420;
 inline constexpr uint32_t VOICE_PREROLL_MS = 320;
-inline constexpr uint32_t CONTINUOUS_LISTEN_DELAY_MS = 900;
+inline constexpr uint32_t CONTINUOUS_LISTEN_DELAY_MS = 350;
+inline constexpr uint8_t MAX_UNCLEAR_TRANSCRIPTS = 2;
+inline constexpr uint16_t CHAT_MAX_TOKENS = 768;
+inline constexpr uint16_t CHAT_RETRY_MAX_TOKENS = 1536;
+inline constexpr size_t MAX_CHAT_RESPONSE_BYTES = 64 * 1024;
 inline constexpr uint32_t VISION_AUTO_APPLY_MS = 3000;
 inline constexpr uint32_t DEFAULT_STANDBY_MS = 2UL * 60UL * 1000UL;
 inline constexpr size_t MAX_JPEG_BYTES = 700 * 1024;
@@ -47,8 +51,15 @@ inline constexpr char VISION_PROMPT[] =
     "Describe the current camera image in one or two short sentences. Mention only the most "
     "important visible object, text, condition, or issue. Do not add a long introduction.";
 inline constexpr char VOICE_PROMPT[] =
-    "Answer the user's spoken question directly and concisely. Do not claim to see the camera "
+    "Answer the user's spoken question directly in one or two short sentences, ideally under "
+    "45 words. Do not add a generic follow-up question. Do not claim to see the camera "
     "unless an image is attached.";
+inline constexpr char PLAYFUL_PROMPT[] =
+    " You are a witty, warm desk assistant. When appropriate use gentle sarcasm, a small "
+    "pun or a harmless, slightly cheeky double meaning about computers when welcomed. "
+    "Keep it non-explicit, kind and brief; never insult, demean, pursue romance or invent facts. "
+    "For serious questions answer "
+    "plainly and accurately.";
 inline constexpr char VOICE_WITH_VISION_PROMPT[] =
     "Use the attached current camera frame to answer the user's spoken question in one or two "
     "short sentences. Do not say that you cannot see the image and do not invent details.";

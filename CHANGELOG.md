@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.4
+
+- enabled spoken replies by default with a persistent touchscreen and Setup AP switch; volume zero skips TTS;
+- kept the last answer visible through listening, transcription and text generation, with compact microphone and speech status instead of a full-screen listening view;
+- stopped continuous capture after roughly 20 seconds without speech or two consecutive unclear transcriptions; optional spoken idle farewell, mic closed before playback;
+- separated chat/vision text rendering from optional speech synthesis, reduced unnecessary service discovery and removed the repeated generic follow-up question;
+- added per-request thinking override, 768-token chat/vision budget, one conditional 1536-token retry, bounded response size and better empty-answer diagnostics based on the working panel integration;
+- separated chat/vision/TTS inference issues from API and STT readiness; retained independent model IDs and saved configurations;
+- added original bilingual on-device quick replies, jokes, mild roasts and a persistent Friendly/Playful setting (Playful by default); retained the selected TTS voice and did not add third-party voice recordings;
+- selected a dedicated Gemma chat example for new setups while preserving existing model settings; retained the separate Moondream vision default;
+- right-aligned the short firmware version and prevented the title and Home animation from overlapping it;
+- retained device photographs, other projects, existing hardware configuration, dependencies, NVS schema and partition layout, browser installer and Cloudflare-only build flow.
+
 ## 0.8.3
 
 - redesigned the public website for clearer navigation, shorter reading paths and better separation between device, network and LocalAI responsibilities;

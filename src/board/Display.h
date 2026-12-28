@@ -9,6 +9,9 @@ struct UiServiceState {
   bool vision = false;
   bool stt = false;
   bool tts = false;
+  bool chatCheck = false;
+  bool visionCheck = false;
+  bool ttsCheck = false;
   String diagnostic;
 };
 
@@ -24,6 +27,8 @@ struct UiAssistantState {
   String model;
   String language;
   bool directBackend = true;
+  bool spokenReplies = true;
+  bool playfulPersonality = true;
   bool continuousConversation = true;
   bool visionAutoApply = true;
   uint8_t standbyMinutes = 2;
@@ -90,6 +95,8 @@ enum class UiAction : uint8_t {
   ToggleLanguage,
   NextModel,
   ToggleContinuous,
+  ToggleSpokenReplies,
+  TogglePersonality,
   ToggleVisionAutoApply,
   CycleStandby,
   RefreshHealth,
@@ -109,7 +116,8 @@ class Display {
   void showCamera(bool previewActive, const UiServiceState& services,
                   const String& hint = "");
   void showVoice(const UiServiceState& services, bool includeCamera,
-                 bool conversationActive, const String& hint = "");
+                 bool conversationActive, const String& hint = "",
+                 bool spokenReplies = true);
   void showControlsSound(const UiControlState& controls,
                          const UiServiceState& services);
   void showControlsLights(const UiControlState& controls,
@@ -138,6 +146,9 @@ class Display {
   void showConversation(const String& transcript, const String& answer,
                         const String& repeatLabel = "Ask again",
                         const String& footer = "Tap the screen to stop speech");
+  // Update only the small status line and action button, never the answer card.
+  void setConversationStatus(const String& status, bool sessionActive,
+                             bool listening = false);
   void showStandby();
   void showError(const String& message);
 
@@ -184,6 +195,8 @@ class Display {
   bool captureForVoice_ = false;
   bool captureAutoApply_ = false;
   bool conversationActive_ = false;
+  bool conversationListening_ = false;
+  String conversationRepeatLabel_;
   bool ready_ = false;
   bool touchAvailable_ = false;
   bool touchTracking_ = false;

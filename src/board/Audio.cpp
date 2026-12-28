@@ -277,6 +277,7 @@ AudioCaptureResult Audio::captureUtterance(
   uint32_t noiseMean = baselineMean_;
   uint32_t noisePeak = baselinePeak_;
   const uint32_t startedAt = millis();
+  uint32_t lastAudioAt = startedAt;
   uint32_t speechStartedAt = 0;
   uint32_t lastSpeechAt = 0;
   bool speechDetected = false;
@@ -292,9 +293,15 @@ AudioCaptureResult Audio::captureUtterance(
     const size_t bytesRead = microphone_.readBytes(
         reinterpret_cast<char*>(chunk), sizeof(chunk));
     if (bytesRead < 2) {
+      if (millis() - lastAudioAt >= 2000U) {
+        error = "The microphone stopped delivering audio samples.";
+        result = AudioCaptureResult::Error;
+        break;
+      }
       delay(2);
       continue;
     }
+    lastAudioAt = millis();
     const size_t alignedBytes = bytesRead & ~static_cast<size_t>(1U);
     const ChunkLevel level = analyzeChunk(chunk, alignedBytes);
     const uint32_t now = millis();

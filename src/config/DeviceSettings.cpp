@@ -12,7 +12,8 @@ constexpr size_t kMaximumCaBytes = 4096;
 constexpr size_t kMaximumApiKeyBytes = 256;
 constexpr char kDefaultSetupApPassword[] = "localvision";
 constexpr char kDefaultAdminPassword[] = "admin";
-constexpr char kDefaultAiModel[] = "moondream2-20250414";
+constexpr char kDefaultAiModel[] = "gemma-4-e2b-it-qat-q4_0";
+constexpr char kDefaultVisionModel[] = "moondream2-20250414";
 constexpr char kDefaultSttModel[] = "whisper-1";
 constexpr char kDefaultTtsModel[] = "pocket-tts";
 constexpr char kDefaultTtsVoice[] = "alba";
@@ -140,7 +141,7 @@ void DeviceSettingsStore::loadDefaults() {
   settings_.setupApPassword = kDefaultSetupApPassword;
   settings_.adminPassword = kDefaultAdminPassword;
   settings_.aiModel = kDefaultAiModel;
-  settings_.visionModel = kDefaultAiModel;
+  settings_.visionModel = kDefaultVisionModel;
   settings_.sttModel = kDefaultSttModel;
   settings_.ttsModel = kDefaultTtsModel;
   settings_.ttsVoice = kDefaultTtsVoice;
@@ -278,9 +279,9 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   settings_.aiModel = isAllowedModel(savedModel) ? savedModel : String(kDefaultAiModel);
   // v0.8.0 and older used one model for both roles. Preserve that choice.
   const String savedVision = schema >= 5
-      ? preferences.getString("vision_model", settings_.aiModel)
-      : settings_.aiModel;
-  settings_.visionModel = isAllowedModel(savedVision) ? savedVision : settings_.aiModel;
+      ? preferences.getString("vision_model", settings_.visionModel)
+      : (schema >= 1 ? settings_.aiModel : String(kDefaultVisionModel));
+  settings_.visionModel = isAllowedModel(savedVision) ? savedVision : String(kDefaultVisionModel);
   if (schema >= 4) {
     const String savedStt = preferences.getString("stt_model", settings_.sttModel);
     const String savedTts = preferences.getString("tts_model", settings_.ttsModel);
@@ -293,6 +294,8 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
       preferences.getUChar("lang", static_cast<uint8_t>(settings_.assistantLanguage)) == 1
           ? AssistantLanguage::Polish
           : AssistantLanguage::English;
+  settings_.spokenReplies = preferences.getBool("spoken_reply", true);
+  settings_.playfulPersonality = preferences.getBool("playful", true);
   settings_.continuousConversation =
       preferences.getBool("cont_voice", settings_.continuousConversation);
   settings_.visionAutoApply =
@@ -368,6 +371,8 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   ok = preferences.putUChar("lang", static_cast<uint8_t>(candidate.assistantLanguage)) ==
            sizeof(uint8_t) &&
        ok;
+  ok = preferences.putBool("spoken_reply", candidate.spokenReplies) == 1 && ok;
+  ok = preferences.putBool("playful", candidate.playfulPersonality) == 1 && ok;
   ok = preferences.putBool("cont_voice", candidate.continuousConversation) == 1 && ok;
   ok = preferences.putBool("auto_frame", candidate.visionAutoApply) == 1 && ok;
   ok = preferences.putUChar("standby_min", candidate.standbyMinutes) ==
@@ -478,6 +483,26 @@ bool DeviceSettingsStore::saveAssistantPreferences(
   settings_.continuousConversation = continuousConversation;
   settings_.visionAutoApply = visionAutoApply;
   settings_.standbyMinutes = standbyMinutes;
+  return true;
+}
+
+bool DeviceSettingsStore::saveSpeechPreferences(const bool spokenReplies,
+                                                const bool playfulPersonality,
+                                                String& error) {
+  Preferences preferences;
+  if (!preferences.begin(kNamespace, false)) {
+    error = "Cannot open assistant preferences.";
+    return false;
+  }
+  const bool speechOk = preferences.putBool("spoken_reply", spokenReplies) == 1;
+  const bool styleOk = preferences.putBool("playful", playfulPersonality) == 1;
+  preferences.end();
+  if (!speechOk || !styleOk) {
+    error = "Cannot save speech preferences.";
+    return false;
+  }
+  settings_.spokenReplies = spokenReplies;
+  settings_.playfulPersonality = playfulPersonality;
   return true;
 }
 

@@ -28,6 +28,9 @@ struct DeviceCommand {
 bool parseDeviceCommand(const String& transcript, AssistantLanguage language,
                         DeviceCommand& command);
 
+// Exact short phrases only; no model inference, hardware side effects or vision.
+bool quickAssistantReply(const String& transcript, AssistantLanguage language,
+                         bool playful, uint32_t variant, String& answer);
 // Detects requests that should automatically capture a camera frame. This is
 // evaluated after local STT and before the LLM is called.
 bool isVisionIntent(const String& transcript);

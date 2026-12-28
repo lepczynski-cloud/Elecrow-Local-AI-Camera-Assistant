@@ -270,9 +270,10 @@ docker compose up -d</code></pre>
           <div>
             <p class="eyebrow">ENGLISH AND POLISH</p>
             <h3>English is the simplest complete voice setup.</h3>
-            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers require a TTS model and voice that explicitly support Polish. TTS can remain disabled while the other functions continue to work.</p>
+            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers require a TTS model and voice that explicitly support Polish. Turn off Spoken replies on the camera while the other functions continue to work.</p>
           </div>
           <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#english-and-polish" target="_blank" rel="noopener noreferrer">Read the language notes</a>
+          <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#konfiguracja-po-polsku" target="_blank" rel="noopener noreferrer">Instrukcja po polsku</a>
         </div>
 
         <div class="details-grid">
@@ -317,11 +318,17 @@ docker compose up -d</code></pre>
       <div class="interface-grid">
         <article><span>HOME</span><h3>Status at a glance</h3><p>See Wi-Fi, backend and voice status, then open the function you need.</p></article>
         <article><span>CAMERA</span><h3>See and ask</h3><p>Preview locally, confirm a frame, then ask what the AI can see.</p></article>
-        <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Ask a general question or include the last confirmed frame.</p></article>
+        <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Spoken replies are on by default and can be disabled. The last answer remains visible while the mic listens. After about 20 seconds of silence the mic switches off.</p></article>
         <article><span>CONTROLS</span><h3>Adjust the device</h3><p>Change brightness, speaker volume, the white light and RGB status light.</p></article>
-        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Choose language and behavior, check services or open Setup AP.</p></article>
+        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Choose Friendly or Playful, language, spoken replies and behavior. Check services or open Setup AP.</p></article>
       </div>
 
+      <div class="section-heading compact-heading">
+        <p class="eyebrow">A LITTLE PERSONALITY</p>
+        <h3>Friendly or Playful. Your choice.</h3>
+        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Playful adds gentle sarcasm and cheeky computer wordplay; switch to Friendly in Conversation behavior.</p>
+        <p>Text appears before speech generation. Tap Spoken replies on the Voice screen to mute answers without turning off speech recognition. The microphone is not automatically opened at boot.</p>
+      </div>
       <div class="gesture-strip">
         <div><strong>Swipe left</strong><span>Next main page</span></div>
         <div><strong>Swipe right</strong><span>Previous main page</span></div>

@@ -47,6 +47,7 @@ bool fatalStartupError = false;
 bool firstPreviewFrameLogged = false;
 bool voiceSessionActive = false;
 bool voiceListenScheduled = false;
+uint8_t unclearTranscripts = 0;
 bool standbyActive = false;
 bool buttonConsumedByBlockingOperation = false;
 
@@ -110,24 +111,26 @@ String languageCode() {
 }
 
 String greetingText() {
-  return polishLanguage()
-             ? String("Jestem Twoim lokalnym asystentem AI. W czym moge Ci pomoc, szefie?")
-             : String("I am your local AI assistant. How can I help you, boss?");
-}
-
-String followUpText() {
-  return polishLanguage() ? String("Czy moge pomoc w czyms jeszcze?")
-                          : String("Can I help with anything else?");
-}
-
-String assistantAnswerForScreen(const String& answer) {
-  String output = answer;
-  const String followUp = followUpText();
-  if (output.indexOf(followUp) < 0) {
-    output += "\n\n";
-    output += followUp;
+  const bool playful = settingsStore.current().playfulPersonality;
+  if (polishLanguage()) {
+    return playful ? "Cześć! Jestem gotowa. Co dziś kombinujemy?"
+                   : "Cześć! Jestem gotowa do pomocy.";
   }
-  return output;
+  return playful ? "Hello! I'm ready. What are we up to today?"
+                 : "Hello! I'm ready to help.";
+}
+
+String idleFarewell() {
+  if (settingsStore.current().playfulPersonality) {
+    return polishLanguage() ? "Chyba czas na przerwę. Będę tutaj. Nawet nie mam dokąd pójść."
+                            : "Time for a little break. I'll be right here. It's not like I can walk away.";
+  }
+  return polishLanguage() ? "Przestaję słuchać. Będę tutaj, gdy mnie potrzebujesz."
+                          : "I'll stop listening now. I'm right here when you need me.";
+}
+
+bool spokenRepliesEnabled() {
+  return settingsStore.current().spokenReplies;
 }
 
 UiAssistantState assistantUiState() {
@@ -136,6 +139,8 @@ UiAssistantState assistantUiState() {
   state.model = settings.aiModel;
   state.directBackend = settings.usesLocalAi();
   state.language = assistantLanguageName(settings.assistantLanguage);
+  state.spokenReplies = settings.spokenReplies;
+  state.playfulPersonality = settings.playfulPersonality;
   state.continuousConversation = settings.continuousConversation;
   state.visionAutoApply = settings.visionAutoApply;
   state.standbyMinutes = settings.standbyMinutes;
@@ -216,6 +221,7 @@ void stopVoiceSession() {
   voiceSessionActive = false;
   voiceListenScheduled = false;
   voiceListenAt = 0;
+  unclearTranscripts = 0;
   audio.cancelMicrophone();
 }
 
@@ -356,10 +362,16 @@ bool refreshGateway(const bool showProgress) {
 
   services.diagnostic = "HTTP " + String(localAi.lastHttpStatus()) + ": API OK";
   if (!services.ai) services.diagnostic += " | Chat missing";
+  else if (services.chatCheck) services.diagnostic += " | Chat check";
   if (!services.vision) services.diagnostic += " | Vision missing";
+  else if (services.visionCheck) services.diagnostic += " | Vision check";
   if (!services.stt) services.diagnostic += " | STT missing";
-  if (!services.tts) services.diagnostic += " | TTS missing";
-  if (services.ai && services.vision && services.stt && services.tts) {
+  if (spokenRepliesEnabled()) {
+    if (!services.tts) services.diagnostic += " | TTS missing";
+    else if (services.ttsCheck) services.diagnostic += " | TTS check";
+  }
+  if (services.ai && services.vision && services.stt && services.tts &&
+      !services.chatCheck && !services.visionCheck && !services.ttsCheck) {
     services.diagnostic += " | Models listed";
   }
   Serial.println("[local-ai] " + services.diagnostic);
@@ -376,8 +388,9 @@ bool ensureGatewayReady(const bool requireVoice = false,
     showRecoverableError("Wi-Fi not connected. Open Setup AP to check the network.");
     return false;
   }
-  if (!clientReady || !gatewayReady || requireVoice ||
-      (requireVision ? !services.vision : !services.ai) ||
+  const bool modelMissing = requireVoice ? !services.stt
+                           : requireVision ? !services.vision : !services.ai;
+  if (!clientReady || !gatewayReady || modelMissing ||
       millis() - lastGatewayAttempt >= app_config::SERVER_RETRY_INTERVAL_MS) {
     refreshGateway(false);
   }
@@ -385,7 +398,8 @@ bool ensureGatewayReady(const bool requireVoice = false,
     showRecoverableError(services.diagnostic);
     return false;
   }
-  if (requireVision ? !services.vision : !services.ai) {
+  // STT and on-device commands can run even if a chat model is missing.
+  if (!requireVoice && (requireVision ? !services.vision : !services.ai)) {
     const GatewayCapabilities& caps = localAi.capabilities();
     const String detail = requireVision ? caps.visionError : caps.aiError;
     showRecoverableError(detail.length() ? detail : String("Selected model is not ready. Open Setup AP."));
@@ -433,33 +447,55 @@ void audioLevelCallback(void*, const uint8_t levelPercent,
 
 bool playAudioId(const String& audioId, bool& interrupted) {
   interrupted = false;
-  if (!services.tts || audioId.length() == 0) return true;
-
+  if (!spokenRepliesEnabled() || audioId.length() == 0) return true;
   OwnedBuffer speech;
   String error;
   if (!localAi.downloadAudio(audioId, speech, error)) {
     Serial.println("[audio] download failed: " + error);
+    services.ttsCheck = true;
+    services.diagnostic = "TTS audio download failed";
     return false;
   }
+  display.setConversationStatus("Speaking... | Tap to stop", voiceSessionActive);
   if (!audio.playWavInterruptible(speech.data(), speech.size(), error,
                                   userCancelCallback, nullptr, interrupted)) {
     Serial.println("[audio] playback failed: " + error);
+    services.ttsCheck = true;
+    services.diagnostic = "TTS playback failed";
     return false;
   }
+  services.ttsCheck = false;
   return true;
 }
 
-bool speakText(const String& text, const bool appendFollowUp,
-               bool& interrupted) {
+bool speakText(const String& text, bool& interrupted) {
   interrupted = false;
-  if (!services.tts || text.length() == 0) return true;
-  String audioId;
-  String error;
-  if (!localAi.synthesize(text, languageCode(), appendFollowUp, audioId, error)) {
-    Serial.println("[audio] local TTS unavailable: " + error);
-    services.tts = false;
+  if (!spokenRepliesEnabled() || controls.volume == 0 || text.length() == 0) return true;
+  if (!services.tts) {
+    services.ttsCheck = true;
+    services.diagnostic = "TTS model is not listed. Text remains available.";
     return false;
   }
+  // The text is already visible. Keep long LLM outputs from violating the
+  // speech endpoint's existing byte limit; never split a UTF-8 character.
+  String speech = text;
+  if (speech.length() > 1200U) {
+    size_t end = 1196U;
+    while (end > 0 && (static_cast<uint8_t>(speech[end]) & 0xC0U) == 0x80U) --end;
+    speech = speech.substring(0, end) + "...";
+  }
+  String audioId;
+  String error;
+  const uint32_t started = millis();
+  if (!localAi.synthesize(speech, languageCode(), false, audioId, error)) {
+    Serial.println("[audio] local TTS unavailable: " + error);
+    services.ttsCheck = true;
+    services.diagnostic = "TTS request failed. Check model and voice.";
+    return false;
+  }
+  Serial.printf("[latency] TTS ready in %lu ms\n",
+                static_cast<unsigned long>(millis() - started));
+  // Cancellation during WAV playback also ends continuous conversation.
   return playAudioId(audioId, interrupted);
 }
 
@@ -468,57 +504,59 @@ void scheduleNextVoiceListen(const uint32_t delayMs =
   if (!voiceSessionActive) return;
   voiceListenScheduled = true;
   voiceListenAt = millis() + delayMs;
+  display.setConversationStatus("Next question soon", true);
+}
+
+void completeVoiceTurn(const bool interrupted, const bool speechOk) {
+  busy = false;
+  noteInteraction();
+  if (voiceSessionActive && settingsStore.current().continuousConversation &&
+      !interrupted) {
+    scheduleNextVoiceListen();
+    if (!speechOk) display.setConversationStatus("TTS check | Next question", true);
+  } else {
+    stopVoiceSession();
+    display.setConversationStatus(interrupted ? "Mic off | Speech stopped"
+                                      : !speechOk ? "Mic off | TTS check"
+                                                  : "Mic off | Ask again", false);
+  }
 }
 
 void presentAssistantResponse(const AssistantResponse& response,
                               const ConversationKind kind) {
-  Serial.printf(
-      "[assistant] request=%s model=%s answer_chars=%u transcript_chars=%u\n",
+  Serial.printf("[assistant] request=%s model=%s answer_chars=%u transcript_chars=%u\n",
       response.requestId.c_str(), response.model.c_str(),
       static_cast<unsigned>(response.text.length()),
       static_cast<unsigned>(response.transcript.length()));
   lastConversationKind = kind;
   const bool isVoice = kind == ConversationKind::Voice;
-  display.showConversation(response.transcript,
-                           assistantAnswerForScreen(response.text),
+  // Never wait for TTS generation or playback before displaying the answer.
+  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+  display.showConversation(response.transcript, response.text,
                            isVoice ? "Ask again" : "New view",
-                           services.tts ? "Tap anywhere to stop speech"
-                                        : "Processed by your local model");
-
+                           willSpeak ? "Preparing speech..." : "Local AI answer");
+  display.setConversationStatus(willSpeak ? "Preparing speech..." : "Local AI answer",
+                                isVoice && voiceSessionActive);
   bool interrupted = false;
-  playAudioId(response.audioId, interrupted);
-  busy = false;
-  gatewayReady = true;
-  noteInteraction();
-
-  if (isVoice && voiceSessionActive &&
-      settingsStore.current().continuousConversation && !interrupted) {
-    scheduleNextVoiceListen();
-  } else if (isVoice && !settingsStore.current().continuousConversation) {
-    voiceSessionActive = false;
+  const bool speechOk = speakText(response.text, interrupted);
+  if (isVoice) {
+    completeVoiceTurn(interrupted, speechOk);
+  } else {
+    busy = false;
+    noteInteraction();
+    display.setConversationStatus(!speechOk ? "TTS check | Text ready" : "Local AI answer", false);
   }
 }
 
-void presentLocalVoiceResult(const String& transcript, const String& answer,
-                             const bool appendFollowUp = true) {
+void presentLocalVoiceResult(const String& transcript, const String& answer) {
   lastConversationKind = ConversationKind::Voice;
-  const String screenText = appendFollowUp
-                                ? assistantAnswerForScreen(answer)
-                                : answer;
-  display.showConversation(transcript, screenText, "Ask again",
-                           services.tts ? "Tap anywhere to stop speech"
-                                        : "Command handled on the camera");
+  const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+  display.showConversation(transcript, answer, "Ask again", "On-device reply");
+  display.setConversationStatus(willSpeak ? "Preparing speech..." : "On-device reply",
+                                voiceSessionActive);
   bool interrupted = false;
-  speakText(answer, appendFollowUp, interrupted);
-  busy = false;
-  noteInteraction();
-
-  if (voiceSessionActive && settingsStore.current().continuousConversation &&
-      !interrupted) {
-    scheduleNextVoiceListen();
-  } else if (!settingsStore.current().continuousConversation) {
-    voiceSessionActive = false;
-  }
+  const bool speechOk = speakText(answer, interrupted);
+  completeVoiceTurn(interrupted, speechOk);
 }
 
 void enterStandby() {
@@ -575,25 +613,62 @@ void applyVoiceDeviceCommand(const DeviceCommand& command,
 void runAssistantQuery(const String& imageId, const String& transcript,
                        const ConversationKind kind) {
   busy = true;
-  display.showBusy("LOCAL AI",
-                   imageId.length() > 0 ? "Analyzing the confirmed camera frame..."
-                                        : "Answering your question locally...");
-  const char* prompt = imageId.length() > 0
-                           ? (transcript.length() > 0
+  const bool hasImage = imageId.length() > 0;
+  if (display.screen() == UiScreen::Conversation) {
+    display.setConversationStatus("Thinking locally...", voiceSessionActive);
+  } else {
+    display.showBusy("LOCAL AI", hasImage ? "Analyzing the confirmed camera frame..."
+                                         : "Answering your question locally...");
+  }
+  String prompt = hasImage ? (transcript.length() > 0
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
                            : app_config::VOICE_PROMPT;
+  if (!hasImage && settingsStore.current().playfulPersonality) {
+    prompt += app_config::PLAYFUL_PROMPT;
+  }
+  if (polishLanguage()) prompt += " Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
   AssistantResponse response;
   String error;
+  const uint32_t started = millis();
+  // Always separate inference from TTS. This also applies to the compatibility
+  // gateway, whose existing speech endpoint can synthesize after text arrives.
   if (!localAi.ask(imageId, transcript, prompt,
-                   imageId.length() && localAi.usesLocalAi()
+                   hasImage && localAi.usesLocalAi()
                        ? settingsStore.current().visionModel
                        : settingsStore.current().aiModel, languageCode(),
-                   services.tts, response, error)) {
-    showRecoverableError(error);
+                   false, response, error)) {
+    if (hasImage) services.visionCheck = true;
+    else services.chatCheck = true;
+    // Inference failure is not a failed health check of the whole API.
+    // Wi-Fi loss is the only immediate reason to clear all service flags.
+    updateServiceStateFromRuntime();
+    services.diagnostic = (hasImage ? String("Vision: ") : String("Chat: ")) + error;
+    Serial.println("[assistant] " + services.diagnostic);
+    stopVoiceSession();
+    busy = false;
+    lastConversationKind = kind;
+    display.showConversation(transcript, error,
+                             kind == ConversationKind::Voice ? "Ask again" : "New view",
+                             "Model check | Mic off");
+    noteInteraction();
     return;
   }
-  services.tts = localAi.capabilities().ttsReady;
+  // A successful inference proves the requested modality worked, even if its
+  // model was installed after the most recent discovery check.
+  gatewayReady = true;
+  services.server = true;
+  services.wifi = WiFi.status() == WL_CONNECTED;
+  if (hasImage) {
+    services.vision = true;
+    services.visionCheck = false;
+  } else {
+    services.ai = true;
+    services.chatCheck = false;
+  }
+  services.diagnostic = hasImage ? "Vision inference OK" : "Chat inference OK";
+  Serial.printf("[latency] assistant text ready in %lu ms\n",
+                static_cast<unsigned long>(millis() - started));
   presentAssistantResponse(response, kind);
 }
 
@@ -712,42 +787,62 @@ void startVoiceConversation(const bool playGreeting) {
   busy = true;
   previewEnabled = false;
   clearPendingCapture();
-  display.showBusy("VOICE", "Checking local speech services...");
+  if (display.screen() == UiScreen::Conversation) {
+    display.setConversationStatus("Checking speech service...", false);
+  } else {
+    display.showBusy("VOICE", "Checking local speech services...");
+  }
   if (!ensureGatewayReady(true)) {
     busy = false;
     return;
   }
-
   voiceSessionActive = true;
   voiceListenScheduled = false;
+  unclearTranscripts = 0;
   lastConversationKind = ConversationKind::Voice;
-
   if (playGreeting) {
     const String greeting = greetingText();
-    display.showConversation("", greeting, "Ask now",
-                             services.tts ? "Tap anywhere to stop greeting"
-                                          : "Continuous listening starts next");
+    const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0 && services.tts;
+    display.showConversation("", greeting, "Ask again",
+                             willSpeak ? "Preparing greeting..." : "Ready for your question");
+    display.setConversationStatus(willSpeak ? "Preparing greeting..." : "Ready for your question", true);
     bool interrupted = false;
-    speakText(greeting, false, interrupted);
-    busy = false;
-    noteInteraction();
+    speakText(greeting, interrupted);
     if (interrupted) {
-      display.showConversation("", followUpText(), "Ask now",
-                               "Speech stopped");
+      stopVoiceSession();
+      busy = false;
+      display.setConversationStatus("Mic off | Speech stopped", false);
+      noteInteraction();
       return;
     }
-  } else {
-    busy = false;
   }
-  scheduleNextVoiceListen(playGreeting ? 450U : 50U);
+  busy = false;
+  noteInteraction();
+  scheduleNextVoiceListen(playGreeting ? 350U : 50U);
 }
 
 void finishVoiceSession(const String& message = "") {
   stopVoiceSession();
   busy = false;
-  display.showVoice(services, includeCameraInVoice, false,
-                    message.length() > 0 ? message
-                                         : "Conversation stopped.");
+  if (display.screen() == UiScreen::Conversation) {
+    display.setConversationStatus("Mic off | Ask again", false);
+  } else {
+    display.showVoice(services, includeCameraInVoice, false,
+                      message.length() > 0 ? message : "Conversation stopped.",
+                      spokenRepliesEnabled());
+  }
+  noteInteraction();
+}
+
+void finishIdleVoiceSession() {
+  // I2S is closed before the goodbye. Do not schedule another capture and
+  // do not replace the answer with the idle announcement.
+  stopVoiceSession();
+  display.setConversationStatus("Mic off | I'm nearby", false);
+  bool interrupted = false;
+  speakText(idleFarewell(), interrupted);
+  display.setConversationStatus("Mic off | I'm nearby", false);
+  busy = false;
   noteInteraction();
 }
 
@@ -755,39 +850,27 @@ void listenForOneUtterance() {
   if (!voiceSessionActive || busy) return;
   busy = true;
   voiceListenScheduled = false;
-  display.showBusy("VOICE", polishLanguage()
-                                ? "Przygotowuje lokalny mikrofon..."
-                                : "Preparing the local microphone...");
-
+  // Preserve the last assistant answer. The microphone status is just a
+  // short header line with a Stop button, not a replacement screen.
+  if (display.screen() != UiScreen::Conversation) {
+    display.showConversation("", greetingText(), "Ask again", "Starting microphone...");
+  }
+  display.setConversationStatus("Starting microphone...", true);
   OwnedBuffer recordedWav;
   String error;
   if (!audio.prepareMicrophone(error)) {
     showRecoverableError(error);
     return;
   }
-  display.showListening(assistantLanguageName(
-                            settingsStore.current().assistantLanguage),
-                        includeCameraInVoice,
-                        polishLanguage() ? "Mow teraz..." : "Speak now...");
+  display.setConversationStatus("Listening | Mic on", true, true);
   const AudioCaptureResult capture = audio.captureUtterance(
       recordedWav, error, userCancelCallback, audioLevelCallback, nullptr);
   if (capture == AudioCaptureResult::Cancelled) {
-    finishVoiceSession(polishLanguage() ? "Rozmowa zatrzymana."
-                                        : "Conversation stopped.");
+    finishVoiceSession();
     return;
   }
   if (capture == AudioCaptureResult::NoSpeech) {
-    busy = false;
-    if (voiceSessionActive && settingsStore.current().continuousConversation) {
-      display.showListening(assistantLanguageName(
-                                settingsStore.current().assistantLanguage),
-                            includeCameraInVoice,
-                            polishLanguage() ? "Nadal slucham..."
-                                             : "Still listening...");
-      scheduleNextVoiceListen(350U);
-    } else {
-      finishVoiceSession(error);
-    }
+    finishIdleVoiceSession();
     return;
   }
   if (capture != AudioCaptureResult::Success) {
@@ -795,15 +878,14 @@ void listenForOneUtterance() {
     return;
   }
 
-  display.showBusy("LOCAL VOICE", "Sending speech to local transcription...");
+  display.setConversationStatus("Transcribing locally...", true);
+  const uint32_t sttStarted = millis();
   String audioId;
-  if (!localAi.uploadAudio(recordedWav.data(), recordedWav.size(), audioId,
-                           error)) {
+  if (!localAi.uploadAudio(recordedWav.data(), recordedWav.size(), audioId, error)) {
     showRecoverableError(error);
     return;
   }
   recordedWav.reset();
-
   String transcript;
   if (!localAi.transcribe(audioId, languageCode(), transcript, error)) {
     Serial.println("[voice] transcription rejected: " + error);
@@ -812,40 +894,40 @@ void listenForOneUtterance() {
       showRecoverableError(error);
       return;
     }
-    busy = false;
-    if (voiceSessionActive && settingsStore.current().continuousConversation) {
-      display.showListening(assistantLanguageName(
-                                settingsStore.current().assistantLanguage),
-                            includeCameraInVoice,
-                            polishLanguage() ? "Nie zrozumialem. Sprobuj ponownie."
-                                             : "I did not catch that. Try again.");
-      scheduleNextVoiceListen(500U);
+    ++unclearTranscripts;
+    if (voiceSessionActive && settingsStore.current().continuousConversation &&
+        unclearTranscripts < app_config::MAX_UNCLEAR_TRANSCRIPTS) {
+      busy = false;
+      scheduleNextVoiceListen(350U);
+      display.setConversationStatus("Not clear | Try again", true);
     } else {
-      finishVoiceSession(error);
+      finishIdleVoiceSession();
     }
     return;
   }
-  Serial.println("[voice] transcript: " + transcript);
+  unclearTranscripts = 0;
+  services.stt = true;
+  services.server = true;
+  gatewayReady = true;
+  Serial.printf("[latency] STT ready in %lu ms; transcript bytes=%u\n",
+                static_cast<unsigned long>(millis() - sttStarted),
+                static_cast<unsigned>(transcript.length()));
   noteInteraction();
 
   if (isStopConversationIntent(transcript)) {
-    const String answer = polishLanguage() ? String("Rozmowa zakonczona.")
-                                            : String("Conversation ended.");
-    voiceSessionActive = false;
-    presentLocalVoiceResult(transcript, answer, false);
+    stopVoiceSession();
+    presentLocalVoiceResult(transcript, idleFarewell());
     return;
   }
 
   DeviceCommand command;
-  if (parseDeviceCommand(transcript,
-                         settingsStore.current().assistantLanguage, command)) {
+  if (parseDeviceCommand(transcript, settingsStore.current().assistantLanguage, command)) {
     bool standbyRequested = false;
     applyVoiceDeviceCommand(command, standbyRequested);
-    Serial.printf("[controls] voice command accepted confidence=%u approximate=%s: %s\n",
-                  static_cast<unsigned>(command.confidence),
-                  command.approximate ? "yes" : "no",
-                  command.canonical.c_str());
-    presentLocalVoiceResult(transcript, command.acknowledgement, true);
+    Serial.printf("[controls] voice command accepted confidence=%u approximate=%s\n",
+                  static_cast<unsigned>(command.confidence), command.approximate ? "yes" : "no");
+    if (standbyRequested) stopVoiceSession();
+    presentLocalVoiceResult(transcript, command.acknowledgement);
     if (standbyRequested) {
       delay(250);
       enterStandby();
@@ -859,6 +941,15 @@ void listenForOneUtterance() {
     return;
   }
 
+  // Local replies never go to the LLM, and never override explicit vision or
+  // hardware intents. STT and optional TTS still use the configured server.
+  String quickAnswer;
+  if (quickAssistantReply(transcript, settingsStore.current().assistantLanguage,
+                          settingsStore.current().playfulPersonality,
+                          esp_random(), quickAnswer)) {
+    presentLocalVoiceResult(transcript, quickAnswer);
+    return;
+  }
   runAssistantQuery("", transcript, ConversationKind::Voice);
 }
 
@@ -933,6 +1024,8 @@ bool updateAssistantPreferences(const String& model,
     return false;
   }
   if (modelChanged && settingsStore.hasNetworkConfiguration()) {
+    services.chatCheck = false;
+    services.visionCheck = false;
     clientReady = localAi.begin(settingsStore.current(), error);
     gatewayReady = false;
     refreshGateway(false);
@@ -1020,12 +1113,16 @@ void openPrimaryScreen(const uint8_t requestedIndex) {
       }
       break;
     case 1:
-      display.showBusy("VOICE", "Refreshing local Voice status...");
-      refreshGateway(false);
+      if (!gatewayReady || !services.stt ||
+          millis() - lastGatewayAttempt >= app_config::SERVER_RETRY_INTERVAL_MS) {
+        display.showBusy("VOICE", "Refreshing local Voice status...");
+        refreshGateway(false);
+      }
       busy = false;
       display.showVoice(services, includeCameraInVoice, false,
                         services.stt ? "Tap Start conversation."
-                                     : "Connect the configured voice service first.");
+                                     : "Connect the configured voice service first.",
+                        spokenRepliesEnabled());
       break;
     case 2:
       display.showControlsSound(controls, services);
@@ -1069,8 +1166,9 @@ void handleBackAction() {
     case UiScreen::CaptureConfirm:
       if (pendingCapturePurpose == PendingCapturePurpose::Voice) {
         clearPendingCapture();
-        display.showVoice(services, includeCameraInVoice, voiceSessionActive,
-                          "Image selection cancelled.");
+        stopVoiceSession();
+        display.showVoice(services, includeCameraInVoice, false,
+                          "Image selection cancelled.", spokenRepliesEnabled());
       } else {
         clearPendingCapture();
         previewEnabled = camera.ready();
@@ -1159,7 +1257,8 @@ void processUiAction(const UiAction action) {
       display.showVoice(services, includeCameraInVoice, voiceSessionActive,
                         includeCameraInVoice
                             ? "Every question can include a confirmed frame."
-                            : "Vision phrases still open the camera automatically.");
+                            : "Vision phrases still open the camera automatically.",
+                        spokenRepliesEnabled());
       break;
     case UiAction::ShowSoundControls:
       display.showControlsSound(controls, services);
@@ -1218,6 +1317,26 @@ void processUiAction(const UiAction action) {
         display.showAssistantSettings(assistantUiState());
       }
       break;
+    case UiAction::ToggleSpokenReplies:
+    case UiAction::TogglePersonality: {
+      const DeviceSettings& current = settingsStore.current();
+      const bool spoken = action == UiAction::ToggleSpokenReplies
+                              ? !current.spokenReplies : current.spokenReplies;
+      const bool playful = action == UiAction::TogglePersonality
+                               ? !current.playfulPersonality : current.playfulPersonality;
+      String error;
+      if (!settingsStore.saveSpeechPreferences(spoken, playful, error)) {
+        showRecoverableError(error);
+        break;
+      }
+      if (display.screen() == UiScreen::Voice) {
+        display.showVoice(services, includeCameraInVoice, false,
+                          spoken ? "Spoken answers enabled" : "Text answers only", spoken);
+      } else {
+        display.showBehaviorSettings(assistantUiState());
+      }
+      break;
+    }
     case UiAction::ToggleContinuous: {
       const DeviceSettings current = settingsStore.current();
       updateAssistantPreferences(
@@ -1253,8 +1372,7 @@ void processUiAction(const UiAction action) {
       break;
     case UiAction::AskAgain:
       if (lastConversationKind == ConversationKind::Voice) {
-        voiceSessionActive = true;
-        scheduleNextVoiceListen(50U);
+        startVoiceConversation(false);
       } else {
         clearPendingCapture();
         if (ensureCameraReady(true)) {

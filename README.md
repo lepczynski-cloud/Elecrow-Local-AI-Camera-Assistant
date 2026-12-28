@@ -2,7 +2,7 @@
 
 **Local Vision** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.8.3**
+Current release: **v0.8.4**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -44,7 +44,10 @@ This repository contains only the device firmware, its temporary setup portal, t
 - live 240 x 284 camera preview
 - visual questions about a frame confirmed by the user
 - general voice questions without an image
-- spoken answers when STT and TTS models are available
+- spoken answers enabled by default when a compatible TTS model is available, with a saved touchscreen mute toggle
+- the previous answer remains visible while listening for a follow-up; the microphone closes after about 20 seconds without detected speech
+- Friendly and Playful personalities, with original on-device greetings, jokes and gentle teasing in English and Polish
+- display text before synthesizing speech, with bounded LocalAI chat retries and separate chat, vision and voice status
 - touch controls for screen brightness, volume, white camera light and RGB light
 - English and Polish assistant modes
 - direct connection to an official LocalAI container
@@ -225,7 +228,17 @@ Models are installed once on the LocalAI host. Every device keeps its own server
 
 ### English and Polish
 
-The easiest complete voice setup is English because the documented Pocket TTS example loads an English model by default. Polish text answers and Polish speech recognition can be used with a suitable chat model and `whisper-1`. Spoken Polish answers require a LocalAI TTS model and voice that explicitly support Polish. TTS can also be left disabled while camera analysis, chat and transcription continue to work.
+The easiest complete voice setup is English because the documented Pocket TTS example loads an English model by default. Polish text answers and Polish speech recognition can be used with a suitable chat model and `whisper-1`. Spoken Polish answers require a LocalAI TTS model and voice that explicitly support Polish. TTS can also be disabled using **Voice > Spoken replies** while camera analysis, chat and transcription continue to work. See the [Polish configuration notes](docs/LOCALAI_SETUP.md#konfiguracja-po-polsku).
+
+### Voice, personality and quick replies
+
+Open **Voice > Start conversation**. Audio output is enabled by default; tap **Spoken replies: ON/OFF** on the Voice screen to switch between voice and text-only answers. The same saved setting is available under **Settings > Assistant > Conversation behavior** and in Setup AP. Volume zero also skips speech synthesis. The microphone is not started automatically at boot.
+
+The answer appears as soon as LocalAI returns its final text, before TTS is requested. In continuous mode, a small status line shows when the mic is on, recording, transcribing or preparing speech. After about 20 seconds without detected speech, the device closes the mic and, if audio is enabled and TTS works, says it will be nearby. The last answer stays on screen until the next answer or standby. Tap **Ask again** to start a new listening session. A touch or BOOT stops active recording or playback; in-flight HTTP requests are still synchronous and may need to finish first.
+
+**Style: Playful** is enabled by default and adds gentle sarcasm and cheeky, non-explicit computer wordplay. Choose **Style: Friendly** in Conversation behavior for neutral responses. Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?` or `You are cute` (Polish equivalents: `Cześć`, `Opowiedz mi żart`, `Dogryź mi`, `Jak się masz?`, `Jesteś urocza`). These complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. The default English voice is the built-in Pocket TTS voice `alba`; no third-party device voice or recordings are bundled.
+
+Fresh installations default to the documented Gemma chat example and Moondream vision example. Existing installations retain their saved model IDs. If your shared server already uses `gemma-4-e2b-it`, select that exact ID for Chat instead of the quantized example. Choose a compatible vision model separately.
 
 If the display shows `Gateway HTTP 404`, select **LocalAI direct**, discover models, and save. A signed compatibility gateway is never silently switched to unsigned HTTP. HTTP 200 on `/v1/models` means the API responded; a missing model is reported separately. Listed models can still fail when loaded or called. The detailed backend guide, including direct API tests, is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
 

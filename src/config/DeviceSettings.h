@@ -63,12 +63,14 @@ struct DeviceSettings {
   uint8_t rgbPreset = 0;
   uint8_t rgbLastPreset = 1;
 
-  String aiModel = "moondream2-20250414";  // General text chat
+  String aiModel = "gemma-4-e2b-it-qat-q4_0";  // General text chat
   String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
   String ttsModel = "pocket-tts";
   String ttsVoice = "alba";
   AssistantLanguage assistantLanguage = AssistantLanguage::English;
+  bool spokenReplies = true;
+  bool playfulPersonality = true;
   bool continuousConversation = true;
   bool visionAutoApply = true;
   uint8_t standbyMinutes = 2;
@@ -94,6 +96,9 @@ class DeviceSettingsStore {
                                 bool visionAutoApply,
                                 uint8_t standbyMinutes,
                                 String& error);
+
+  bool saveSpeechPreferences(bool spokenReplies, bool playfulPersonality,
+                             String& error);
 
   static bool validate(const DeviceSettings& candidate, String& error);
   static bool validateCore(const DeviceSettings& candidate, String& error);

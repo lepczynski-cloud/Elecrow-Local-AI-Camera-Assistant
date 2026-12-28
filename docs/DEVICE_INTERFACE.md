@@ -28,11 +28,18 @@ The Camera page shows a live local preview.
 
 The Voice page controls the spoken assistant.
 
-- **Start conversation**: records speech, transcribes it locally and asks the configured AI model.
-- **Camera included / Voice only**: decides whether camera-related questions can include a confirmed frame.
-- **Stop conversation**: stops continuous listening and returns to the page.
+- **Start conversation**: opens a conversation, displays a greeting and starts listening after optional spoken playback. No recording starts automatically at boot.
+- **Camera included / Voice only**: decides whether every question includes a confirmed frame; explicit vision phrases can still open image confirmation.
+- **Spoken replies: ON/OFF**: toggles speech synthesis without disabling transcription. The choice is saved immediately and survives reboot and firmware update. Volume zero also skips TTS.
+- **Stop / Ask again**: stops or resumes a listening session. Touching the screen or pressing BOOT interrupts active recording or playback; an in-flight HTTP request is not asynchronously cancellable.
 
-The assistant can answer general questions without a picture. When a question concerns the visible scene, it can use a confirmed camera frame.
+The conversation screen displays the last answer throughout the next listening and transcription stages. A compact header status indicates **Listening | Mic on**, **Recording | Mic on**, thinking, speech playback or **Mic off**. The next answer replaces the old one only when ready; it appears before TTS generation. A vision request still opens the image confirmation screen as before.
+
+Continuous conversation stops after approximately 20 seconds without detected speech (after microphone preparation). Two consecutive empty/unclear transcriptions also end the session. The microphone closes before the idle farewell, the previous answer stays on screen, and no new capture is scheduled. If spoken replies are enabled and TTS is available, the assistant says it will be nearby. The normal display standby timeout is independent. Tap **Ask again** to resume.
+
+### Personality and local replies
+
+Use **Settings > Assistant > Conversation behavior > Style** to choose Friendly or Playful (default). Playful adds original, light computer-themed humor without explicit or offensive content. In Friendly mode greetings and acknowledgements are neutral, jokes remain harmless and teasing requests suggest Playful mode. Exact short English and Polish phrases for greetings, thanks, identity, mood, jokes, gentle roasts, compliments and presence are recognized after STT directly by the ESP32; normal questions go to the LLM. No original Spirit voice, dialogue or source code is used. TTS uses your configured LocalAI model and voice.
 
 ## Controls
 
@@ -58,7 +65,8 @@ Each value is saved when leaving the current mode or returning Home.
 
 - Conversation language
 - Models (Setup AP): opens the setup portal for chat, vision, STT and TTS model selection in direct mode
-- Continuous conversation
+- Spoken replies (default ON) and Friendly / Playful personality
+- Continuous conversation (automatically stops on silence)
 - Automatic confirmation delay for a voice-requested frame
 - Standby timeout
 
@@ -68,7 +76,7 @@ The temporary web portal includes **Detect LocalAI / load models** and separate 
 
 - Camera LAN address
 - Configured LocalAI or compatibility gateway address
-- **Check services**: Wi-Fi, API, Chat, Vision, STT and TTS are shown separately. For direct mode, model OK means the ID appears in the server model list; it does not prove inference or modality. The last HTTP status or specific connection error appears below the indicators.
+- **Check services**: Wi-Fi, API, Chat, Vision, STT and TTS are shown separately. For direct mode, model OK means the ID appears in the server model list or a recent inference succeeded; listing alone does not prove inference or modality. Amber CHECK identifies missing models or a failed inference, rather than declaring the entire API offline. Voice readiness is based on STT, independently of Chat. The latest status or specific error appears below the indicators.
 - Setup AP shortcut
 
 ## Setup AP screen

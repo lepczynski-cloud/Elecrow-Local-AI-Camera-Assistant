@@ -704,91 +704,138 @@ bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
                               const String& model, const String& language,
                               AssistantResponse& response, String& error) {
   String systemPrompt = prompt;
-  systemPrompt += language == "pl"
-                      ? " Odpowiadaj po polsku."
-                      : " Reply in English.";
-  const String userText =
-      transcript.length() > 0
-          ? transcript
-          : (language == "pl" ? String("Co widzisz na tym obrazie?")
-                               : String("What can you see in this image?"));
+  systemPrompt += language == "pl" ? " Odpowiadaj po polsku." : " Reply in English.";
+  const String userText = transcript.length() > 0
+      ? transcript : (language == "pl" ? String("Co widzisz na tym obrazie?")
+                                        : String("What can you see in this image?"));
+  const bool hasImage = !directImageJpeg_.empty();
+  for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+    error = "";
+    response.text = "";
+    const uint16_t maxTokens = attempt == 0 ? app_config::CHAT_MAX_TOKENS
+                                           : app_config::CHAT_RETRY_MAX_TOKENS;
+    // Same per-request override as the panel. Never change the shared server's
+    // model config, and never retry network/HTTP failures automatically.
+    const String commonPrefix =
+        "{\"model\":\"" + jsonEscape(model) +
+        "\",\"stream\":false,\"temperature\":0.3,\"max_tokens\":" +
+        String(maxTokens) + ",\"metadata\":{\"enable_thinking\":\"false\"},"
+        "\"messages\":[{\"role\":\"system\",\"content\":\"" +
+        jsonEscape(systemPrompt) + "\"},{\"role\":\"user\",\"content\":";
+    String responseBody;
+    const uint32_t started = millis();
+    if (!hasImage) {
+      const String requestBody = commonPrefix + "\"" + jsonEscape(userText) + "\"}]}";
+      if (!directStringRequest("POST", "/v1/chat/completions", "application/json",
+              reinterpret_cast<const uint8_t*>(requestBody.c_str()), requestBody.length(),
+              responseBody, app_config::MAX_CHAT_RESPONSE_BYTES, error)) return false;
+    } else {
+      const String imagePrefix = commonPrefix +
+          "[{\"type\":\"text\",\"text\":\"" + jsonEscape(userText) +
+          "\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,";
+      const String imageSuffix = "\"}}]}]}";
+      const size_t encodedBytes = base64Length(directImageJpeg_.size());
+      const size_t bodySize = imagePrefix.length() + encodedBytes + imageSuffix.length();
+      uint8_t* body = allocateBuffer(bodySize + 1U);
+      if (body == nullptr) {
+        error = "Not enough memory to prepare the LocalAI vision request.";
+        return false;
+      }
+      size_t offset = 0;
+      std::memcpy(body + offset, imagePrefix.c_str(), imagePrefix.length());
+      offset += imagePrefix.length();
+      encodeBase64(directImageJpeg_.data(), directImageJpeg_.size(),
+                   reinterpret_cast<char*>(body + offset));
+      offset += encodedBytes;
+      std::memcpy(body + offset, imageSuffix.c_str(), imageSuffix.length());
+      body[bodySize] = 0;
+      const bool ok = directStringRequest("POST", "/v1/chat/completions", "application/json",
+          body, bodySize, responseBody, app_config::MAX_CHAT_RESPONSE_BYTES, error);
+      std::free(body);
+      if (!ok) return false;
+    }
 
-  const String commonPrefix =
-      "{\"model\":\"" + jsonEscape(model) +
-      "\",\"stream\":false,\"temperature\":0.2,\"max_tokens\":" +
-      String(directImageJpeg_.empty() ? 160 : 96) + ","
-      "\"messages\":[{\"role\":\"system\",\"content\":\"" +
-      jsonEscape(systemPrompt) + "\"},{\"role\":\"user\",\"content\":";
-
-  String responseBody;
-  if (directImageJpeg_.empty()) {
-    const String requestBody = commonPrefix + "\"" + jsonEscape(userText) +
-                               "\"}]}";
-    if (!directStringRequest(
-            "POST", "/v1/chat/completions", "application/json",
-            reinterpret_cast<const uint8_t*>(requestBody.c_str()),
-            requestBody.length(), responseBody,
-            app_config::MAX_JSON_RESPONSE_BYTES, error)) {
+    JsonDocument filter;
+    filter["choices"][0]["message"]["content"] = true;
+    filter["choices"][0]["message"]["reasoning_content"] = true;
+    filter["choices"][0]["message"]["reasoning"] = true;
+    filter["choices"][0]["finish_reason"] = true;
+    filter["usage"]["completion_tokens"] = true;
+    filter["usage"]["completion_tokens_details"]["reasoning_tokens"] = true;
+    filter["error"] = true;
+    filter["model"] = true;
+    filter["id"] = true;
+    JsonDocument document;
+    const DeserializationError parseError = deserializeJson(
+        document, responseBody, DeserializationOption::Filter(filter));
+    if (parseError) {
+      error = "Invalid LocalAI chat JSON: " + String(parseError.c_str());
       return false;
     }
-  } else {
-    const String imagePrefix =
-        commonPrefix +
-        "[{\"type\":\"text\",\"text\":\"" + jsonEscape(userText) +
-        "\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,";
-    const String imageSuffix = "\"}}]}]}";
-    const size_t encodedBytes = base64Length(directImageJpeg_.size());
-    const size_t bodySize = imagePrefix.length() + encodedBytes +
-                            imageSuffix.length();
-    uint8_t* body = allocateBuffer(bodySize + 1U);
-    if (body == nullptr) {
-      error = "Not enough memory to prepare the LocalAI vision request.";
+    if (!document["error"].isNull()) {
+      error = "LocalAI returned an API error. Check server logs.";
       return false;
     }
-    size_t offset = 0;
-    std::memcpy(body + offset, imagePrefix.c_str(), imagePrefix.length());
-    offset += imagePrefix.length();
-    encodeBase64(directImageJpeg_.data(), directImageJpeg_.size(),
-                 reinterpret_cast<char*>(body + offset));
-    offset += encodedBytes;
-    std::memcpy(body + offset, imageSuffix.c_str(), imageSuffix.length());
-    body[bodySize] = 0;
-
-    const bool requestOk = directStringRequest(
-        "POST", "/v1/chat/completions", "application/json", body, bodySize,
-        responseBody, app_config::MAX_JSON_RESPONSE_BYTES, error);
-    std::free(body);
-    if (!requestOk) return false;
-  }
-
-  JsonDocument document;
-  if (deserializeJson(document, responseBody)) {
-    error = "LocalAI returned invalid chat completion JSON.";
-    return false;
-  }
-
-  JsonVariant content = document["choices"][0]["message"]["content"];
-  if (content.is<const char*>()) {
-    response.text = String(content.as<const char*>());
-  } else if (content.is<JsonArray>()) {
-    for (JsonVariant part : content.as<JsonArray>()) {
-      const String text = String(part["text"] | "");
-      if (text.length() > 0) {
-        if (response.text.length() > 0) response.text += "\n";
-        response.text += text;
+    const JsonObjectConst choice = document["choices"][0].as<JsonObjectConst>();
+    if (choice.isNull()) {
+      error = "LocalAI response has no chat choice. Check server logs.";
+      return false;
+    }
+    const JsonVariantConst message = choice["message"];
+    const JsonVariantConst content = message["content"];
+    if (content.is<const char*>()) {
+      response.text = String(content.as<const char*>());
+    } else if (content.is<JsonArrayConst>()) {
+      for (JsonVariantConst part : content.as<JsonArrayConst>()) {
+        const char* text = part.is<const char*>() ? part.as<const char*>() : (part["text"] | "");
+        if (text && *text) {
+          if (response.text.length()) response.text += "\n";
+          response.text += text;
+        }
       }
     }
-  }
-  response.text.trim();
-  if (response.text.length() == 0) {
-    error = "LocalAI did not return a text answer.";
+    response.text.trim();
+    // Some backends return inline thinking tags instead of a separate field.
+    // Never speak them as the final answer.
+    bool inlineThinking = false;
+    while (response.text.startsWith("<think>")) {
+      inlineThinking = true;
+      const int end = response.text.indexOf("</think>");
+      response.text = end < 0 ? String() : response.text.substring(end + 8);
+      response.text.trim();
+    }
+    const String finish = choice["finish_reason"] | "";
+    const char* reasoning = message["reasoning_content"] | "";
+    const char* alternateReasoning = message["reasoning"] | "";
+    const unsigned reasoningTokens = document["usage"]["completion_tokens_details"]["reasoning_tokens"] | 0U;
+    const unsigned completionTokens = document["usage"]["completion_tokens"] | 0U;
+    const bool hadReasoning = inlineThinking || reasoning[0] || alternateReasoning[0] || reasoningTokens > 0;
+    const bool hitLimit = finish == "length";
+    Serial.printf("[local-ai] chat ms=%lu attempt=%u tokens=%u completion=%u reasoning=%s finish=%s text_bytes=%u\n",
+        static_cast<unsigned long>(millis() - started), static_cast<unsigned>(attempt + 1U),
+        static_cast<unsigned>(maxTokens), completionTokens, hadReasoning ? "yes" : "no",
+        hitLimit ? "length" : (finish == "stop" ? "stop" : "other"),
+        static_cast<unsigned>(response.text.length()));
+    if (response.text.length() > 0) {
+      response.transcript = transcript;
+      response.requestId = String(document["id"] | "localai");
+      response.model = String(document["model"] | model);
+      response.language = language;
+      return true;
+    }
+    // One bounded retry only for a valid completion with evidence of a token
+    // limit or thinking. Keep the confirmed image staged for this retry.
+    if (attempt == 0 && (hitLimit || hadReasoning) && WiFi.status() == WL_CONNECTED) {
+      Serial.println("[local-ai] empty final answer; retrying once with a larger token budget");
+      continue;
+    }
+    error = hitLimit || hadReasoning
+        ? "LocalAI returned no final answer. Check model thinking and token settings."
+        : "LocalAI returned no text (HTTP 200). Check the model ID and server logs.";
     return false;
   }
-  response.transcript = transcript;
-  response.requestId = String(document["id"] | "localai");
-  response.model = String(document["model"] | model);
-  response.language = language;
-  return true;
+  error = "LocalAI did not return a final answer.";
+  return false;
 }
 
 bool LocalAiClient::synthesize(const String& text, const String& language,

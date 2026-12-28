@@ -269,7 +269,8 @@ void Display::showCamera(const bool previewActive,
 }
 
 void Display::showVoice(const UiServiceState& services, const bool includeCamera,
-                        const bool conversationActive, const String& hint) {
+                        const bool conversationActive, const String& hint,
+                        const bool spokenReplies) {
   screen_ = UiScreen::Voice;
   services_ = services;
   includeCamera_ = includeCamera;
@@ -277,24 +278,25 @@ void Display::showVoice(const UiServiceState& services, const bool includeCamera
   drawBackground();
   drawHeader("VOICE ASSISTANT",
              !services.server ? "Check the local API connection"
-             : !services.ai ? "Chat model missing"
              : !services.stt ? "STT model missing"
-             : !services.tts ? "Voice ready (text answers only)"
+             : !services.ai ? "Chat model missing"
+             : services.chatCheck ? "Chat: check last request"
+             : !spokenReplies ? "Spoken replies disabled"
+             : !services.tts || services.ttsCheck ? "TTS: check model or voice"
                              : "Voice models listed",
              true);
   drawServiceStrip(services, 51);
 
-  drawButton(10, 86, 220, 78,
+  drawButton(10, 85, 220, 62,
              conversationActive ? "Stop conversation" : "Start conversation",
              conversationActive ? ICON_STOP : ICON_MIC, services.stt,
-             conversationActive,
-             conversationActive ? "Stop listening and return"
-                                : "Automatic speech detection");
-  drawButton(10, 173, 220, 61,
+             conversationActive, "Tap to start or stop");
+  drawButton(10, 152, 220, 39,
              includeCamera ? "Camera included" : "Voice only", ICON_CAMERA,
-             true, includeCamera,
-             includeCamera ? "Confirmed frames can be analyzed"
-                           : "Vision phrases can open Camera");
+             true, includeCamera);
+  drawButton(10, 196, 220, 39,
+             spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
+             ICON_VOLUME, true, spokenReplies);
   if (hint.length() > 0) {
     gfx.fillRect(10, 235, 220, 8, kBgBottom);
     gfx.setTextColor(kMuted, kBgBottom);
@@ -486,17 +488,22 @@ void Display::showBehaviorSettings(const UiAssistantState& assistant) {
   assistant_ = assistant;
   drawBackground();
   drawHeader("BEHAVIOR", "Tap a large row to change it", true);
-  drawButton(10, 52, 220, 61, "Continuous listening", ICON_MIC, true,
-             assistant.continuousConversation,
-             assistant.continuousConversation ? "On" : "Off");
-  drawButton(10, 121, 220, 61, "Vision auto-apply", ICON_CAMERA, true,
-             assistant.visionAutoApply,
-             assistant.visionAutoApply ? "Analyze after 3 seconds" : "Manual confirmation");
+  drawButton(10, 49, 220, 42,
+             assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
+             ICON_VOLUME, true, assistant.spokenReplies);
+  drawButton(10, 95, 220, 42,
+             assistant.playfulPersonality ? "Style: Playful" : "Style: Friendly",
+             ICON_AI, true, assistant.playfulPersonality);
+  drawButton(10, 141, 220, 42,
+             assistant.continuousConversation ? "Continuous: ON" : "Continuous: OFF",
+             ICON_MIC, true, assistant.continuousConversation);
+  drawButton(10, 187, 220, 42,
+             assistant.visionAutoApply ? "Vision auto-apply: ON" : "Vision auto-apply: OFF",
+             ICON_CAMERA, true, assistant.visionAutoApply);
   const String standby = assistant.standbyMinutes == 0
                              ? String("Off")
                              : String(assistant.standbyMinutes) + " min";
-  drawButton(10, 190, 220, 78, "Standby timeout", ICON_SLEEP, true, false,
-             standby);
+  drawButton(10, 233, 220, 42, "Standby: " + standby, ICON_SLEEP, true, false);
 }
 
 void Display::showNetworkSettings(const String& localIp, const String& gateway,
@@ -513,17 +520,17 @@ void Display::showNetworkSettings(const String& localIp, const String& gateway,
   gfx.print("Camera: " + displaySafe(localIp));
   gfx.setCursor(17, 72);
   gfx.print(displaySafe(gateway).substring(0, 34));
-  auto status = [&](const char* label, bool ready, int x, int y) {
-    gfx.setTextColor(ready ? kGreen : kMuted, kSurface);
+  auto status = [&](const char* label, bool ready, int x, int y, bool check = false) {
+    gfx.setTextColor(check ? kAmber : (ready ? kGreen : kMuted), kSurface);
     gfx.setCursor(x, y);
-    gfx.print(String(label) + (ready ? " OK" : " --"));
+    gfx.print(String(label) + (check ? " CHECK" : (ready ? " OK" : " --")));
   };
   status("WiFi", services.wifi, 17, 90);
   status("API", services.server, 125, 90);
-  status("Chat", services.ai, 17, 104);
-  status("Vision", services.vision, 125, 104);
+  status("Chat", services.ai, 17, 104, services.server && (!services.ai || services.chatCheck));
+  status("Vision", services.vision, 125, 104, services.server && (!services.vision || services.visionCheck));
   status("STT", services.stt, 17, 118);
-  status("TTS", services.tts, 125, 118);
+  status("TTS", services.tts, 125, 118, services.server && (!services.tts || services.ttsCheck));
   drawWrapped(services.diagnostic.length() ? services.diagnostic : String("Tap Check services"),
               17, 136, 205, 50, kText, 1, kSurface);
   drawButton(10, 200, 220, 35, "Check services", ICON_REFRESH, true, false);
@@ -638,6 +645,16 @@ void Display::showListening(const String& language, const bool includeCamera,
 
 void Display::updateListeningLevel(const uint8_t levelPercent,
                                    const bool speechDetected) {
+  if (screen_ == UiScreen::Conversation && conversationListening_) {
+    // No answer redraw or animated level bar; a small status indicator only.
+    if (speechDetected != listeningSpeech_) {
+      listeningSpeech_ = speechDetected;
+      setConversationStatus(speechDetected ? "Recording | Mic on"
+                                           : "Listening | Mic on",
+                            true, true);
+    }
+    return;
+  }
   if (screen_ != UiScreen::Listening) return;
   listeningLevel_ = levelPercent;
   listeningSpeech_ = speechDetected;
@@ -672,6 +689,9 @@ void Display::showConversation(const String& transcript, const String& answer,
                                const String& repeatLabel,
                                const String& footer) {
   screen_ = UiScreen::Conversation;
+  conversationActive_ = false;
+  conversationListening_ = false;
+  conversationRepeatLabel_ = repeatLabel;
   drawBackground();
   drawHeader("LOCAL ASSISTANT", footer, true);
   int answerY = 50;
@@ -690,6 +710,26 @@ void Display::showConversation(const String& transcript, const String& answer,
               kSurface);
   drawButton(8, 226, 108, 51, "Back", ICON_BACK, true, false);
   drawButton(124, 226, 108, 51, repeatLabel, ICON_MIC, true, true);
+}
+
+void Display::setConversationStatus(const String& status, const bool sessionActive,
+                                    const bool listening) {
+  if (screen_ != UiScreen::Conversation) return;
+  // Only the compact subtitle and right action button change between turns.
+  gfx.fillRect(48, 25, 187, 16, kBgTop);
+  gfx.setFont(&fonts::Font0);
+  gfx.setTextSize(1);
+  gfx.setTextColor(listening ? kGreen : kMuted, kBgTop);
+  gfx.setCursor(49, 28);
+  gfx.print(displaySafe(status).substring(0, 30));
+  if (sessionActive != conversationActive_) {
+    drawButton(124, 226, 108, 51,
+               sessionActive ? "Stop" : conversationRepeatLabel_,
+               sessionActive ? ICON_STOP : ICON_MIC, true, sessionActive);
+  }
+  conversationActive_ = sessionActive;
+  if (listening && !conversationListening_) listeningSpeech_ = false;
+  conversationListening_ = listening;
 }
 
 void Display::showStandby() {
@@ -753,19 +793,30 @@ void Display::drawHeader(const String& title, const String& subtitle,
     drawCard(5, 4, 38, 35, kSurface, kBorder, 11);
     drawIcon(ICON_BACK, 24, 21, kAccent, 1);
   }
+  gfx.setFont(&fonts::Font0);
+  gfx.setTextSize(1);
+  String version = String(app_config::FIRMWARE_VERSION);
+  const int suffix = version.indexOf('+');
+  if (suffix >= 0) version = version.substring(0, suffix);
+  version = "v" + version;
+  const int versionX = board::LCD_WIDTH - 8 - gfx.textWidth(version);
+  gfx.setTextColor(kAccent, kBgTop);
+  gfx.setCursor(versionX, 7);
+  gfx.print(version);
   gfx.setFont(&fonts::Font2);
   gfx.setTextColor(kText, kBgTop);
-  gfx.setCursor(showBack ? 49 : 9, 5);
-  gfx.print(displaySafe(title).substring(0, showBack ? 16 : 21));
+  const int titleX = showBack ? 49 : 9;
+  String safeTitle = displaySafe(title);
+  while (safeTitle.length() && gfx.textWidth(safeTitle) > versionX - titleX - 5) {
+    safeTitle.remove(safeTitle.length() - 1);
+  }
+  gfx.setCursor(titleX, 5);
+  gfx.print(safeTitle);
   gfx.setFont(&fonts::Font0);
-  gfx.setTextColor(kAccent, kBgTop);
-  gfx.setCursor(190, 7);
-  gfx.print("v");
-  gfx.print(app_config::FIRMWARE_VERSION);
   if (subtitle.length() > 0) {
     gfx.setTextColor(kMuted, kBgTop);
     gfx.setCursor(showBack ? 49 : 10, 28);
-    gfx.print(displaySafe(subtitle).substring(0, showBack ? 30 : 36));
+    gfx.print(displaySafe(subtitle).substring(0, showBack ? 30 : (screen_ == UiScreen::Home ? 32 : 36)));
   }
   gfx.drawFastHLine(7, 42, 226, kBorder);
 }
@@ -777,12 +828,13 @@ void Display::drawServiceStrip(const UiServiceState& services, const int y) {
     uint8_t icon;
   };
   const ServiceItem items[] = {{"Wi-Fi", services.wifi, ICON_WIFI},
-                               {"AI", services.ai, ICON_AI},
+                               {"AI", services.ai && !services.chatCheck, ICON_AI},
                                {"Voice", services.stt, ICON_MIC}};
   for (int i = 0; i < 3; ++i) {
     const int x = 9 + i * 75;
-    const uint16_t color = items[i].ready ? kGreen : kMuted;
-    drawCard(x, y, 69, 29, kSurface, items[i].ready ? color : kBorder, 9);
+    const bool check = i == 1 && services.server && (!services.ai || services.chatCheck);
+    const uint16_t color = check ? kAmber : (items[i].ready ? kGreen : kMuted);
+    drawCard(x, y, 69, 29, kSurface, (items[i].ready || check) ? color : kBorder, 9);
     drawIcon(items[i].icon, x + 14, y + 14, color, 1);
     gfx.setTextColor(kText, kSurface);
     gfx.setCursor(x + 27, y + 10);
@@ -1167,9 +1219,9 @@ void Display::tick() {
 
   if (screen_ == UiScreen::Home) {
     const int cx = 219;
-    const int cy = 20;
-    gfx.fillCircle(cx, cy, 11, kBgTop);
-    const uint8_t radius = static_cast<uint8_t>(3U + (animationFrame_ % 18U) / 3U);
+    const int cy = 30;
+    gfx.fillCircle(cx, cy, 7, kBgTop);
+    const uint8_t radius = static_cast<uint8_t>(3U + (animationFrame_ % 12U) / 3U);
     gfx.drawCircle(cx, cy, radius, services_.ai ? kAccent : kMuted);
     gfx.fillCircle(cx, cy, 2, services_.ai ? kAccent : kMuted);
   } else if (screen_ == UiScreen::Busy) {
@@ -1221,11 +1273,12 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 124, 178, 108, 58)) return UiAction::TogglePreview;
       break;
     case UiScreen::Voice:
-      if (inside(x, y, 10, 86, 220, 78)) {
+      if (inside(x, y, 10, 85, 220, 62)) {
         return conversationActive_ ? UiAction::StopConversation
                                    : UiAction::StartConversation;
       }
-      if (inside(x, y, 10, 173, 220, 61)) return UiAction::ToggleVoiceCamera;
+      if (inside(x, y, 10, 152, 220, 39)) return UiAction::ToggleVoiceCamera;
+      if (inside(x, y, 10, 196, 220, 39)) return UiAction::ToggleSpokenReplies;
       break;
     case UiScreen::ControlsSound:
       if (inside(x, y, 10, 52, 220, 70)) return UiAction::OpenBrightness;
@@ -1262,9 +1315,11 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 10, 228, 220, 48)) return UiAction::OpenBehaviorSettings;
       break;
     case UiScreen::BehaviorSettings:
-      if (inside(x, y, 10, 52, 220, 61)) return UiAction::ToggleContinuous;
-      if (inside(x, y, 10, 121, 220, 61)) return UiAction::ToggleVisionAutoApply;
-      if (inside(x, y, 10, 190, 220, 78)) return UiAction::CycleStandby;
+      if (inside(x, y, 10, 49, 220, 42)) return UiAction::ToggleSpokenReplies;
+      if (inside(x, y, 10, 95, 220, 42)) return UiAction::TogglePersonality;
+      if (inside(x, y, 10, 141, 220, 42)) return UiAction::ToggleContinuous;
+      if (inside(x, y, 10, 187, 220, 42)) return UiAction::ToggleVisionAutoApply;
+      if (inside(x, y, 10, 233, 220, 42)) return UiAction::CycleStandby;
       break;
     case UiScreen::NetworkSettings:
       if (inside(x, y, 10, 200, 220, 35)) return UiAction::RefreshHealth;
@@ -1281,7 +1336,7 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       break;
     case UiScreen::Conversation:
       if (inside(x, y, 8, 221, 108, 63)) return UiAction::BackHome;
-      if (inside(x, y, 124, 221, 108, 63)) return UiAction::AskAgain;
+      if (inside(x, y, 124, 221, 108, 63)) return conversationActive_ ? UiAction::StopConversation : UiAction::AskAgain;
       break;
     case UiScreen::Error:
       if (inside(x, y, 10, 224, 220, 52)) return UiAction::BackHome;
