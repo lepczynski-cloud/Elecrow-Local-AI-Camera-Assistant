@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.3
+
+- redesigned the public website for clearer navigation, shorter reading paths and better separation between device, network and LocalAI responsibilities;
+- added a concise architecture overview and simplified the LocalAI quick-start into three visible steps;
+- moved long GPU image and troubleshooting notes into expandable sections without removing the detailed repository documentation;
+- added a dedicated English and Polish guidance panel linking to the complete LocalAI setup notes;
+- replaced the text-only project grid with photographs, screenshots, clearer descriptions and direct project/source links;
+- retained CrowPanel Pocket Arcade and the ESP32 E-Paper Weather Station, and added links to the CrowPanel AI Assistant, ESP32 Admin Pocket Toolkit, ESP32 PC Control Deck and ASCII Camera Studio;
+- improved mobile navigation, responsive card layouts, keyboard focus styling and reduced-motion behavior;
+- kept firmware code, hardware pins, dependencies, partition layout, browser installer IDs and Cloudflare-only build flow unchanged.
+
+## 0.8.2
+
+- identified the exact supported hardware as the Elecrow AI Camera Development Board, SKU `SAD00006D`, using the V1.1 AW9523 reset and pin layout;
+- added direct links to the Elecrow product page and hardware Wiki in the README and website;
+- documented the difference between Elecrow's 320 x 240 marketing specification and the tested 240 x 284 firmware display mapping without changing the working geometry;
+- added a prominent hardware compatibility section to the website and clarified unsupported boards;
+- clarified that one LocalAI Docker instance can serve multiple compatible cameras, panels and clients while sharing host resources;
+- expanded the English and Polish guidance, including the requirement for a Polish-capable TTS model for spoken Polish answers;
+- documented the Cloudflare-only build settings and retained local PlatformIO builds;
+- fixed horizontal overflow in the LocalAI section on narrow mobile screens;
+- retained the safer browser update package containing boot components and the application while preserving NVS when erase is disabled;
+- kept all device photographs, project links, existing compatibility-gateway support, hardware pins, dependencies and flash partition layout unchanged.
+
 ## 0.8.1
 
 - Use `/v1/models` to check the direct API; do not require `/readyz` or a particular model to declare the server reachable.

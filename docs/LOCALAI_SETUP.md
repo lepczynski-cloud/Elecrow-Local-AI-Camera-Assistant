@@ -2,6 +2,8 @@
 
 The easiest backend for this camera is one official LocalAI container. It provides compatible endpoints for text chat, image understanding, speech-to-text and text-to-speech, so this repository does not need to include or maintain a separate AI server.
 
+The same LocalAI instance can serve multiple cameras, CrowPanel assistants and other compatible clients. Devices may select different models from the same server. They still share the host CPU, RAM and GPU memory, so concurrent requests can increase latency or exhaust resources.
+
 This setup is only an example. The device can also connect to another OpenAI-compatible service already running on your local network, or to the optional signed compatibility gateway described in [COMPATIBILITY_GATEWAY.md](COMPATIBILITY_GATEWAY.md).
 
 ## 1. Start the official LocalAI container
@@ -20,6 +22,8 @@ http://SERVER_LAN_IP:8080
 ```
 
 The official Compose file uses persistent volumes for models, backends, configuration and application data. Recreating or updating the container therefore does not remove the installed models.
+
+The quick start uses the moving `latest` tag. That is convenient for a first installation. After validating the setup, pin a tested LocalAI version or image digest when reproducible upgrades are more important than automatically receiving the newest release.
 
 ### Select the image for your hardware
 
@@ -42,6 +46,15 @@ Official references:
 - <https://localai.io/docs/start/install/containers/>
 - <https://github.com/mudler/LocalAI>
 
+
+## Shared backend for several devices
+
+One LocalAI host can be reused by this camera and the CrowPanel assistant. Install each required model once, then configure every device with the same private server IP and port. Each device stores its own optional API key and selected model IDs.
+
+The clients do not need identical hardware or identical model selections. For example, the camera can use `moondream2-20250414` for vision while a panel uses only a text model. The limitation is the server capacity, not the ESP32 type. Vision, STT and TTS models may all compete for the same RAM or VRAM. When several devices are active at once, use smaller models, warm them before use, stagger requests or split heavy workloads across separate LocalAI instances.
+
+Do not expose a shared LocalAI endpoint directly to the public internet. Keep it on a trusted LAN or a deliberately configured IoT VLAN.
+
 ## 2. Install models in LocalAI
 
 Open **Models** in the LocalAI web interface and install the functions you want to use.
@@ -62,7 +75,9 @@ The model identifiers entered in the camera portal must exactly match the identi
 
 The LocalAI browser chat page may enable agent tools or MCP by default. Their schemas consume context, especially with a small 2K-token vision model. The camera uses direct `/v1/chat/completions` requests with no agent tools. A context error in the browser chat therefore does not automatically mean the camera API is broken. Use a larger-context chat model or turn off tools in the browser chat; do not increase the configured context beyond what a model supports.
 
-Pocket TTS loads an English model by default. Current LocalAI documentation lists several languages for Pocket TTS, but Polish is not among the documented options. For Polish speech output, install another LocalAI TTS model that supports Polish and enter that model and voice in the camera portal. Text answers and Polish speech recognition can still be used independently of spoken output.
+### English and Polish
+
+Pocket TTS loads an English model by default. The simplest fully tested voice path is therefore English. For Polish, select Polish in the camera settings, use a suitable chat model and `whisper-1` for transcription, and install a separate LocalAI TTS model that explicitly supports Polish when spoken answers are required. Text answers, vision and Polish speech recognition continue to work when TTS is left disabled.
 
 ## 3. Optional API key
 

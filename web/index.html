@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07131f">
-  <meta name="description" content="A local AI camera with a touchscreen and built-in voice assistant. Ask general questions, ask what the camera sees, and update the Elecrow device from a browser.">
+  <meta name="description" content="Local AI camera and voice assistant firmware for the Elecrow AI Camera Development Board SAD00006D, with LocalAI Docker setup and browser updates.">
   <meta property="og:title" content="Elecrow Local AI Camera Assistant">
   <meta property="og:description" content="Ask questions by voice, ask what the camera sees, and connect the device to AI models on your local network.">
   <meta property="og:type" content="website">
@@ -17,57 +17,90 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#top" aria-label="Local Vision home">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>LOCAL VISION</span>
-    </a>
-    <nav aria-label="Primary navigation">
-      <a href="#update">Update</a>
-      <a href="#setup">Setup</a>
-      <a href="#localai">Local AI</a>
-      <a href="#interface">Interface</a>
-      <a href="#projects">Projects</a>
-      <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">Blog</a>
-      <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">YouTube</a>
-    </nav>
+    <div class="topbar-inner">
+      <a class="brand" href="#top" aria-label="Local Vision home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>LOCAL VISION</span>
+      </a>
+      <nav aria-label="Primary navigation">
+        <a href="#update">Install</a>
+        <a href="#architecture">How it works</a>
+        <a href="#setup">Setup</a>
+        <a href="#localai">LocalAI</a>
+        <a href="#hardware">Hardware</a>
+        <a href="#projects">Projects</a>
+      </nav>
+      <a class="header-link" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
   </header>
 
   <main id="top">
     <section class="hero shell">
       <div class="hero-copy">
         <p class="eyebrow">AI CAMERA + VOICE ASSISTANT</p>
-        <h1>A local AI camera with a built-in assistant.</h1>
-        <p class="lead">Ask it a general question, speak to it, or point the camera at something and ask what it can see. The touchscreen assistant is built into the device, while the AI models run privately on a computer or server in your local network.</p>
-        <div class="hero-points" aria-label="Project highlights">
-          <span>Ask about anything</span>
-          <span>Understand confirmed images</span>
-          <span>Voice questions and answers</span>
-          <span>Runs on your LAN</span>
+        <h1>A small camera interface for AI running on your own network.</h1>
+        <p class="lead">The ESP32-S3 handles the touchscreen, camera, microphone and speaker. Chat, vision, transcription and speech models run on a LocalAI server in your LAN.</p>
+        <div class="hero-facts" aria-label="Project highlights">
+          <div><strong>On the device</strong><span>Camera, touch, audio and controls</span></div>
+          <div><strong>On your server</strong><span>AI models exposed through one API</span></div>
+          <div><strong>In your network</strong><span>No public cloud API is required</span></div>
         </div>
         <div class="hero-actions">
           <a class="button primary" href="#update">Install or update</a>
-          <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant" target="_blank" rel="noopener noreferrer">View source</a>
+          <a class="button quiet" href="#localai">Set up LocalAI</a>
+          <a class="button quiet" href="#hardware">Check the board</a>
         </div>
         <p class="release-line" id="heroRelease">Checking the latest published firmware...</p>
       </div>
       <figure class="hero-photo">
         <img src="./assets/device-camera-preview.webp" alt="Elecrow Local AI Camera Assistant showing its live camera preview" width="1229" height="922">
+        <figcaption>Real hardware running the camera preview</figcaption>
       </figure>
+    </section>
+
+    <section class="section architecture-section" id="architecture">
+      <div class="shell">
+        <div class="section-heading compact-heading">
+          <p class="eyebrow">HOW IT WORKS</p>
+          <h2>The device is the interface. Your local server does the AI work.</h2>
+          <p>This separation keeps the firmware small and lets one LocalAI installation serve several compatible devices.</p>
+        </div>
+        <div class="architecture-flow" aria-label="Architecture overview">
+          <article>
+            <span class="step-number">01</span>
+            <h3>Elecrow camera</h3>
+            <p>Captures a confirmed frame, records a question and displays the response.</p>
+          </article>
+          <span class="flow-arrow" aria-hidden="true">&rarr;</span>
+          <article>
+            <span class="step-number">02</span>
+            <h3>Private LAN API</h3>
+            <p>OpenAI-compatible requests travel only to the server address you configure.</p>
+          </article>
+          <span class="flow-arrow" aria-hidden="true">&rarr;</span>
+          <article>
+            <span class="step-number">03</span>
+            <h3>LocalAI in Docker</h3>
+            <p>Runs the selected chat, vision, speech-to-text and optional text-to-speech models.</p>
+          </article>
+        </div>
+        <p class="architecture-note"><strong>Shared backend:</strong> the same LocalAI host can also serve the CrowPanel assistant or another compatible client. Every device may select different installed models, but they share the server CPU, RAM and GPU memory.</p>
+      </div>
     </section>
 
     <section class="section update-section" id="update">
       <div class="shell">
         <div class="section-heading compact-heading">
           <p class="eyebrow">DEVICE FIRMWARE</p>
-          <h2>Install or update the AI camera.</h2>
-          <p>Use desktop Chrome or Edge and a USB data cable. A normal update keeps the camera configuration and does not require a local development environment.</p>
+          <h2>Install from the browser or update without rebuilding locally.</h2>
+          <p>Use desktop Chrome or Edge and a USB data cable. Local PlatformIO builds remain available for development.</p>
         </div>
 
         <div class="update-grid">
           <article class="update-card recommended">
             <span class="pill">RECOMMENDED</span>
             <h3>Update and keep settings</h3>
-            <p>Updates the application without writing the NVS configuration partition.</p>
+            <p>Writes the matching boot components and application without writing the NVS configuration partition.</p>
             <div class="important">
               <strong>Keep “Erase device” disabled.</strong>
               <span>Wi-Fi, device name, AP name, administrator password, LocalAI address, API key and preferences remain saved.</span>
@@ -103,44 +136,85 @@
           </article>
         </div>
 
-        <div class="update-notes">
-          <div><strong>1.</strong><span>Connect the camera with a USB data cable.</span></div>
-          <div><strong>2.</strong><span>Hold BOOT, press RESET once, then release BOOT.</span></div>
-          <div><strong>3.</strong><span>Run the selected installer and restart the device.</span></div>
+        <div class="update-notes" aria-label="Firmware installation steps">
+          <div><strong>1</strong><span>Connect the camera with a USB data cable.</span></div>
+          <div><strong>2</strong><span>Hold BOOT, press RESET once, then release BOOT.</span></div>
+          <div><strong>3</strong><span>Run the selected installer and restart the device.</span></div>
         </div>
         <p class="build-meta" id="buildMeta">Firmware metadata is being checked.</p>
       </div>
     </section>
 
-    <section class="section shell" id="setup">
+    <section class="section shell" id="hardware">
       <div class="section-heading compact-heading">
-        <p class="eyebrow">CAMERA SETUP</p>
-        <h2>Open configuration only when you need it.</h2>
-        <p>The temporary setup network is off during normal operation and does not start automatically on first boot.</p>
+        <p class="eyebrow">SUPPORTED HARDWARE</p>
+        <h2>Check the exact board before flashing.</h2>
+        <p>The published firmware targets one specific Elecrow product and uses its V1.1 pin and reset layout.</p>
       </div>
 
-      <div class="setup-grid">
-        <article>
-          <span>01</span>
-          <h3>Open Setup AP</h3>
-          <p>Tap <strong>Setup AP</strong> on Home or hold BOOT for five seconds. The AP closes after five minutes. Swipe upward on the camera to close it earlier.</p>
-        </article>
-        <article>
-          <span>02</span>
-          <h3>Join and log in</h3>
-          <dl>
-            <div><dt>Default SSID</dt><dd><code>Local-Vision-XXXX</code></dd></div>
-            <div><dt>AP password</dt><dd><code>localvision</code></dd></div>
-            <div><dt>Setup page</dt><dd><code>http://192.168.4.1</code></dd></div>
-            <div><dt>Web login</dt><dd><code>admin / admin</code></dd></div>
-          </dl>
-          <p>The administrator password may remain <code>admin</code>. Changing it is optional.</p>
-        </article>
-        <article>
-          <span>03</span>
-          <h3>Choose names and services</h3>
-          <p>Set Wi-Fi, device name, AP name, LocalAI address, model names and an optional API key. Saving restarts the camera.</p>
-        </article>
+      <div class="hardware-layout">
+        <figure class="hardware-photo">
+          <img src="./assets/device-home-screen.webp" alt="Elecrow AI Camera Development Board running the Local Vision Home screen" width="922" height="691" loading="lazy">
+          <figcaption>Elecrow AI Camera Development Board, SKU SAD00006D</figcaption>
+        </figure>
+        <div class="hardware-content">
+          <article class="instruction-card">
+            <span class="pill">SUPPORTED TARGET</span>
+            <h3>Elecrow AI Camera Development Board</h3>
+            <dl class="spec-list">
+              <div><dt>Product</dt><dd>1.83-inch ESP32-S3 AI camera board</dd></div>
+              <div><dt>Model / SKU</dt><dd><code>SAD00006D</code></dd></div>
+              <div><dt>Hardware layout</dt><dd>V1.1 AW9523 reset and pin mapping</dd></div>
+              <div><dt>MCU and memory</dt><dd>ESP32-S3R8, 8 MB PSRAM, 16 MB Flash</dd></div>
+              <div><dt>Camera</dt><dd>GC2145, 2 MP</dd></div>
+              <div><dt>Built-in I/O</dt><dd>Capacitive touch, microphone, speaker, white light and RGB LED</dd></div>
+            </dl>
+          </article>
+          <div class="compatibility-note">
+            <strong>Do not flash a similar-looking board.</strong>
+            <p>This firmware is not intended for a generic ESP32-CAM, CrowPanel, another Elecrow camera product or a board with different display, touch, camera, audio or IO-expander wiring.</p>
+            <p><strong>V1.0 is not validated.</strong> Elecrow lists the display as 320 x 240, while the tested firmware uses a 240 x 284 ST7789 display and touch canvas. The working geometry is intentionally unchanged.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="resource-links">
+        <a href="https://www.elecrow.com/ai-camera-development-board-vision-sensor-board-powered-by-esp32.html" target="_blank" rel="noopener noreferrer">Elecrow product page</a>
+        <a href="https://www.elecrow.com/wiki/AI-Camera-Development-Board-Vision-Sensor-Board-Powered-By-ESP32.html" target="_blank" rel="noopener noreferrer">Elecrow hardware Wiki</a>
+        <a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant#supported-hardware" target="_blank" rel="noopener noreferrer">Detailed compatibility notes</a>
+      </div>
+    </section>
+
+    <section class="section setup-section" id="setup">
+      <div class="shell">
+        <div class="section-heading compact-heading">
+          <p class="eyebrow">CAMERA SETUP</p>
+          <h2>Open the temporary setup network only when you need it.</h2>
+          <p>The setup AP is off during normal operation and closes automatically after five minutes.</p>
+        </div>
+
+        <div class="setup-grid">
+          <article>
+            <span class="step-number">01</span>
+            <h3>Open Setup AP</h3>
+            <p>Tap <strong>Setup AP</strong> on Home or hold BOOT for five seconds. Swipe upward on the camera to close it earlier.</p>
+          </article>
+          <article>
+            <span class="step-number">02</span>
+            <h3>Join and log in</h3>
+            <dl>
+              <div><dt>Default SSID</dt><dd><code>Local-Vision-XXXX</code></dd></div>
+              <div><dt>AP password</dt><dd><code>localvision</code></dd></div>
+              <div><dt>Setup page</dt><dd><code>http://192.168.4.1</code></dd></div>
+              <div><dt>Web login</dt><dd><code>admin / admin</code></dd></div>
+            </dl>
+          </article>
+          <article>
+            <span class="step-number">03</span>
+            <h3>Save the connection</h3>
+            <p>Set Wi-Fi, device and AP names, LocalAI address, model identifiers and the optional API key. Saving restarts the camera.</p>
+          </article>
+        </div>
       </div>
     </section>
 
@@ -148,23 +222,63 @@
       <div class="shell">
         <div class="section-heading compact-heading">
           <p class="eyebrow">LOCAL AI BACKEND</p>
-          <h2>One official LocalAI container can provide vision and voice.</h2>
-          <p>This is a simple example, not a requirement. The camera can also use another compatible local service that already runs in your network.</p>
+          <h2>Start one official LocalAI stack, install the models, then point the camera at it.</h2>
+          <p>The example below is the shortest supported path. Another compatible local service can be used when it exposes the same API routes.</p>
         </div>
 
-        <div class="quick-start-grid">
-          <article class="instruction-card">
-            <span class="pill">RECOMMENDED EXAMPLE</span>
-            <h3>Start the official Docker Compose setup</h3>
-            <pre class="code-block"><code>curl -fsSL https://localai.io/install/docker-compose.yaml -o docker-compose.yaml
+        <div class="backend-steps">
+          <article class="instruction-card backend-step">
+            <span class="step-number">01</span>
+            <div>
+              <h3>Start LocalAI with Docker Compose</h3>
+              <pre class="code-block"><code>curl -fsSL https://localai.io/install/docker-compose.yaml -o docker-compose.yaml
 docker compose up -d</code></pre>
-            <p>The official Compose file keeps models, backends, configuration and data in persistent volumes. Open <code>http://SERVER_IP:8080</code> after it starts.</p>
+              <p>Open <code>http://SERVER_IP:8080</code>. The official Compose setup keeps models, backends, configuration and data in persistent volumes.</p>
+            </div>
           </article>
 
-          <article class="instruction-card compact-card">
-            <span class="pill">OFFICIAL IMAGES</span>
-            <h3>Select the image for your hardware</h3>
-            <dl class="image-list">
+          <article class="instruction-card backend-step">
+            <span class="step-number">02</span>
+            <div>
+              <h3>Install the functions you need</h3>
+              <div class="model-list">
+                <div><strong>Chat</strong><code>gemma-4-e2b-it-qat-q4_0</code></div>
+                <div><strong>Vision</strong><code>moondream2-20250414</code></div>
+                <div><strong>Speech-to-text</strong><code>whisper-1</code></div>
+                <div><strong>Text-to-speech</strong><code>pocket-tts</code></div>
+                <div><strong>English voice</strong><code>alba</code></div>
+              </div>
+              <p>The names are examples. The identifiers configured on the camera must exactly match the models installed in LocalAI.</p>
+            </div>
+          </article>
+
+          <article class="instruction-card backend-step">
+            <span class="step-number">03</span>
+            <div>
+              <h3>Connect the camera</h3>
+              <ol class="simple-steps">
+                <li>Open Setup AP and select <strong>LocalAI direct</strong>.</li>
+                <li>Enter the server private IPv4 address, port <code>8080</code> and optional API key.</li>
+                <li>Use <strong>Detect LocalAI / load models</strong>, select the installed model IDs, then save.</li>
+                <li>Open <strong>Settings &gt; Network + health &gt; Check services</strong> on the camera.</li>
+              </ol>
+            </div>
+          </article>
+        </div>
+
+        <div class="language-panel">
+          <div>
+            <p class="eyebrow">ENGLISH AND POLISH</p>
+            <h3>English is the simplest complete voice setup.</h3>
+            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers require a TTS model and voice that explicitly support Polish. TTS can remain disabled while the other functions continue to work.</p>
+          </div>
+          <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#english-and-polish" target="_blank" rel="noopener noreferrer">Read the language notes</a>
+        </div>
+
+        <div class="details-grid">
+          <details>
+            <summary>Official LocalAI images for CPU and GPU hosts</summary>
+            <dl class="spec-list details-list">
               <div><dt>CPU</dt><dd><code>localai/localai:latest</code></dd></div>
               <div><dt>NVIDIA CUDA 12</dt><dd><code>localai/localai:latest-gpu-nvidia-cuda-12</code></dd></div>
               <div><dt>NVIDIA CUDA 13</dt><dd><code>localai/localai:latest-gpu-nvidia-cuda-13</code></dd></div>
@@ -172,50 +286,40 @@ docker compose up -d</code></pre>
               <div><dt>Intel GPU</dt><dd><code>localai/localai:latest-gpu-intel</code></dd></div>
               <div><dt>Vulkan</dt><dd><code>localai/localai:latest-gpu-vulkan</code></dd></div>
             </dl>
-          </article>
+          </details>
+          <details>
+            <summary>Important model and network notes</summary>
+            <div class="details-copy">
+              <p>Moondream is a small vision example. A dedicated text model is usually better for general questions. One compatible multimodal model can fill both roles.</p>
+              <p>Do not enter <code>localhost</code> or <code>127.0.0.1</code>. Those addresses point back to the camera. Use the private LAN address of the LocalAI host.</p>
+              <p>Guest Wi-Fi and client isolation can block communication even when both devices have internet access.</p>
+            </div>
+          </details>
         </div>
 
-        <article class="instruction-card model-card">
-          <h3>Choose models for chat, vision and voice</h3>
-          <div class="model-list">
-            <div><strong>Chat</strong><code>gemma-4-e2b-it-qat-q4_0</code></div>
-            <div><strong>Vision</strong><code>moondream2-20250414</code></div>
-            <div><strong>Speech-to-text</strong><code>whisper-1</code></div>
-            <div><strong>Text-to-speech</strong><code>pocket-tts</code></div>
-            <div><strong>Pocket TTS voice</strong><code>alba</code></div>
-          </div>
-          <ol class="simple-steps">
-            <li>Open the LocalAI web interface and install the models from <strong>Models</strong>.</li>
-            <li>On the camera, open <strong>Setup AP</strong> and select <strong>LocalAI direct</strong>.</li>
-            <li>Enter the LocalAI host private IPv4 address, port <code>8080</code> and optional API key.</li>
-            <li>Tap <strong>Detect LocalAI / load models</strong> in the camera setup portal. Choose the installed chat, vision, STT and TTS IDs. If Wi-Fi is not connected yet, save the settings first and reopen Setup AP. Manual model entry also works.</li>
-            <li>Save and restart. Open <strong>Settings &gt; Network + health &gt; Check services</strong> to see the API and individual model status.</li>
-          </ol>
-          <p class="small-note"><strong>Model choice:</strong> The names above are examples. Moondream is a small vision model; a dedicated chat model is better for general questions. You can also use one compatible multimodal model in both fields. Alba is a built-in voice, not a separate model. If the screen reports Gateway HTTP 404, select LocalAI direct and save. Listed models may still need a warm-up request before inference.</p>
-          <p class="small-note"><strong>Language note:</strong> Pocket TTS is an English example. For Polish speech output, install another LocalAI TTS model that supports Polish and enter that model and voice in the camera portal.</p>
-          <p class="small-note"><strong>Existing server:</strong> LocalAI is optional. Another LAN service can be used when it exposes compatible <code>/v1/models</code>, <code>/v1/chat/completions</code>, <code>/v1/audio/transcriptions</code> and <code>/v1/audio/speech</code> routes.</p>
-          <div class="resource-links">
-            <a href="https://localai.io/docs/start/quickstart/" target="_blank" rel="noopener noreferrer">Official LocalAI quickstart</a>
-            <a href="https://localai.io/docs/models/capabilities/vision/" target="_blank" rel="noopener noreferrer">Official vision guide</a>
-            <a href="https://localai.io/docs/models/capabilities/audio/" target="_blank" rel="noopener noreferrer">Official audio guide</a>
-            <a href="https://github.com/mudler/LocalAI" target="_blank" rel="noopener noreferrer">Official LocalAI repository</a>
-          </div>
-        </article>
+        <div class="resource-links">
+          <a href="https://localai.io/docs/start/quickstart/" target="_blank" rel="noopener noreferrer">Official LocalAI quickstart</a>
+          <a href="https://localai.io/docs/models/capabilities/vision/" target="_blank" rel="noopener noreferrer">Vision guide</a>
+          <a href="https://localai.io/docs/models/capabilities/audio/" target="_blank" rel="noopener noreferrer">Audio guide</a>
+          <a href="https://github.com/mudler/LocalAI" target="_blank" rel="noopener noreferrer">LocalAI repository</a>
+          <a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md" target="_blank" rel="noopener noreferrer">Complete camera backend guide</a>
+        </div>
       </div>
     </section>
 
     <section class="section shell" id="interface">
       <div class="section-heading compact-heading">
         <p class="eyebrow">TOUCH INTERFACE</p>
-        <h2>Four main pages and a Home screen.</h2>
+        <h2>Five focused screens instead of one crowded dashboard.</h2>
         <p>The highlighted icon at the bottom shows the current section. Swipes switch sections or return to Home.</p>
       </div>
 
       <div class="interface-grid">
-        <article><span>CAMERA</span><h3>See and ask</h3><p>Preview the image locally, confirm a frame, then ask what the AI can see.</p></article>
-        <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Ask general questions by voice or include a confirmed camera frame when the question is visual.</p></article>
-        <article><span>CONTROLS</span><h3>Adjust the device</h3><p>Change screen brightness, speaker volume, the white camera light and RGB status light.</p></article>
-        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Choose language and behavior, check service status, or open the temporary setup AP.</p></article>
+        <article><span>HOME</span><h3>Status at a glance</h3><p>See Wi-Fi, backend and voice status, then open the function you need.</p></article>
+        <article><span>CAMERA</span><h3>See and ask</h3><p>Preview locally, confirm a frame, then ask what the AI can see.</p></article>
+        <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Ask a general question or include the last confirmed frame.</p></article>
+        <article><span>CONTROLS</span><h3>Adjust the device</h3><p>Change brightness, speaker volume, the white light and RGB status light.</p></article>
+        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Choose language and behavior, check services or open Setup AP.</p></article>
       </div>
 
       <div class="gesture-strip">
@@ -235,55 +339,108 @@ docker compose up -d</code></pre>
         </div>
         <div class="gallery">
           <figure class="gallery-large">
-            <img src="./assets/device-camera-preview.webp" alt="Local AI camera preview on the Elecrow device" loading="lazy">
+            <img src="./assets/device-camera-preview.webp" alt="Local AI camera preview on the Elecrow device" loading="lazy" width="1229" height="922">
             <figcaption>Live preview stays local until a frame is confirmed</figcaption>
           </figure>
           <figure>
-            <img src="./assets/device-home-screen.webp" alt="Local Vision Home screen" loading="lazy">
+            <img src="./assets/device-home-screen.webp" alt="Local Vision Home screen" loading="lazy" width="922" height="691">
             <figcaption>Home and service status</figcaption>
           </figure>
           <figure>
-            <img src="./assets/device-boot-screen.webp" alt="Local Vision boot screen" loading="lazy">
+            <img src="./assets/device-boot-screen.webp" alt="Local Vision boot screen" loading="lazy" width="922" height="691">
             <figcaption>Firmware and startup status</figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <section class="section shell" id="projects">
-      <div class="section-heading projects-heading">
-        <div>
-          <p class="eyebrow">MORE LOCAL PROJECTS</p>
-          <h2>Explore the rest of the collection.</h2>
+    <section class="section projects-section" id="projects">
+      <div class="shell">
+        <div class="section-heading projects-heading">
+          <div>
+            <p class="eyebrow">MORE FROM MY WORKBENCH</p>
+            <h2>Other open-source hardware and local-first tools.</h2>
+            <p>Real project photos and screenshots where available, with direct links to the live project and source code.</p>
+          </div>
+          <div class="creator-links">
+            <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">Blog</a>
+            <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">YouTube</a>
+            <a href="https://github.com/lepczynski-cloud" target="_blank" rel="noopener noreferrer">All GitHub projects</a>
+          </div>
         </div>
-        <div class="creator-links">
-          <a href="https://lepczynski.it/" target="_blank" rel="noopener noreferrer">Blog</a>
-          <a href="https://www.youtube.com/@WojciechLepczynski" target="_blank" rel="noopener noreferrer">YouTube</a>
-          <a href="https://github.com/lepczynski-cloud" target="_blank" rel="noopener noreferrer">GitHub</a>
-        </div>
-      </div>
 
-      <div class="project-grid">
-        <a href="https://crowpanel-rotary-buddy.lepczynski.it/" target="_blank" rel="noopener noreferrer">
-          <span>ESP32 DESK COMPANION</span>
-          <h3>Rotary Buddy</h3>
-          <p>Touchscreen volume control, media shortcuts and animated desktop companion.</p>
-        </a>
-        <a href="https://pocket-arcade.lepczynski.it/" target="_blank" rel="noopener noreferrer">
-          <span>ESP32 GAMES</span>
-          <h3>Pocket Arcade</h3>
-          <p>A compact collection of touchscreen games for the Elecrow 2.8 inch display.</p>
-        </a>
-        <a href="https://admintoolkit.lepczynski.it/" target="_blank" rel="noopener noreferrer">
-          <span>ADMIN TOOLS</span>
-          <h3>Admin Toolkit</h3>
-          <p>Browser utilities for cloud, networking, Linux and everyday administration.</p>
-        </a>
-        <a href="https://github.com/lepczynski-cloud/esp32-e-paper-weather-station" target="_blank" rel="noopener noreferrer">
-          <span>ESP32 E-PAPER</span>
-          <h3>Weather Station</h3>
-          <p>Local weather display with additional wireless greenhouse sensor nodes.</p>
-        </a>
+        <div class="project-grid">
+          <article class="project-card">
+            <a class="project-image" href="https://crowpanel-rotary-buddy.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+              <img src="./assets/projects/rotary-buddy.webp" alt="Real CrowPanel Rotary Buddy device on a desk" width="960" height="540" loading="lazy">
+            </a>
+            <div class="project-body">
+              <p class="project-label">ESP32-S3 · USB HID</p>
+              <h3>CrowPanel Rotary Buddy</h3>
+              <p>A rotary media controller that becomes an animated desk companion when the controls are idle.</p>
+              <div class="project-links">
+                <a href="https://crowpanel-rotary-buddy.lepczynski.it/" target="_blank" rel="noopener noreferrer">Project site</a>
+                <a href="https://github.com/lepczynski-cloud/CrowPanel-Rotary-Buddy" target="_blank" rel="noopener noreferrer">Source</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="project-card">
+            <a class="project-image" href="https://pocket-arcade.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+              <img src="./assets/projects/pocket-arcade.webp" alt="Illustrated preview of the six CrowPanel Pocket Arcade games" width="960" height="540" loading="lazy">
+              <span class="image-badge">Illustrative preview</span>
+            </a>
+            <div class="project-body">
+              <p class="project-label">ESP32 · SIX OFFLINE GAMES</p>
+              <h3>CrowPanel Pocket Arcade</h3>
+              <p>Six original touchscreen games running directly on the 2.8-inch CrowPanel, without Wi-Fi or a backend.</p>
+              <div class="project-links">
+                <a href="https://pocket-arcade.lepczynski.it/" target="_blank" rel="noopener noreferrer">Project site</a>
+                <a href="https://github.com/lepczynski-cloud/crowpanel-pocket-arcade" target="_blank" rel="noopener noreferrer">Source</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="project-card">
+            <a class="project-image" href="https://admintoolkit.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+              <img src="./assets/projects/admin-toolkit.webp" alt="Admin Toolkit browser dashboard with networking, Linux and automation tools" width="960" height="540" loading="lazy">
+            </a>
+            <div class="project-body">
+              <p class="project-label">BROWSER TOOL · LOCAL PROCESSING</p>
+              <h3>Online Admin Toolkit</h3>
+              <p>Practical CIDR, chmod, cron, time-zone and configuration utilities that run in the browser without an application backend.</p>
+              <div class="project-links">
+                <a href="https://admintoolkit.lepczynski.it/" target="_blank" rel="noopener noreferrer">Open tools</a>
+                <a href="https://github.com/lepczynski-cloud/admin-toolkit" target="_blank" rel="noopener noreferrer">Source</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="project-card">
+            <a class="project-image" href="https://asciicamera.lepczynski.it/" target="_blank" rel="noopener noreferrer">
+              <img src="./assets/projects/ascii-camera-studio.webp" alt="ASCII Camera Studio showing an image beside its generated ASCII output" width="960" height="540" loading="lazy">
+            </a>
+            <div class="project-body">
+              <p class="project-label">CREATIVE TOOL · LOCAL-FIRST</p>
+              <h3>ASCII Camera Studio</h3>
+              <p>Turn camera input, photos and videos into customizable ASCII art without uploading the source files.</p>
+              <div class="project-links">
+                <a href="https://asciicamera.lepczynski.it/" target="_blank" rel="noopener noreferrer">Open studio</a>
+                <a href="https://github.com/lepczynski-cloud/ascii-camera-studio" target="_blank" rel="noopener noreferrer">Source</a>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="more-projects">
+          <h3>More projects</h3>
+          <div class="more-project-grid">
+            <a href="https://github.com/lepczynski-cloud/crowpanel_AI_assistant" target="_blank" rel="noopener noreferrer"><strong>CrowPanel AI Assistant</strong><span>LocalAI-powered touchscreen assistant for the 7-inch ESP32-S3 panel.</span></a>
+            <a href="https://esp32-admin-toolkit.lepczynski.it/" target="_blank" rel="noopener noreferrer"><strong>ESP32 Admin Pocket Toolkit</strong><span>Eight offline networking, Linux and infrastructure tools on a small touchscreen.</span></a>
+            <a href="https://github.com/lepczynski-cloud/ESP32-PC-Control-Deck" target="_blank" rel="noopener noreferrer"><strong>ESP32 PC Control Deck</strong><span>PC telemetry and configurable actions over one USB connection.</span></a>
+            <a href="https://github.com/lepczynski-cloud/esp32-e-paper-weather-station" target="_blank" rel="noopener noreferrer"><strong>ESP32 E-Paper Weather Station</strong><span>Weather information with local greenhouse sensor nodes and an e-paper display.</span></a>
+          </div>
+        </div>
       </div>
     </section>
   </main>

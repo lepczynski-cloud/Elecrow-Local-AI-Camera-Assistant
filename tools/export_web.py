@@ -37,7 +37,10 @@ def release_version(root: Path = ROOT) -> str:
 
 
 def source_revision(root: Path = ROOT) -> str:
-    supplied = os.environ.get("SOURCE_REVISION")
+    supplied = (
+        os.environ.get("SOURCE_REVISION")
+        or os.environ.get("CF_PAGES_COMMIT_SHA")
+    )
     if supplied and re.fullmatch(r"[0-9a-fA-F]{7,40}", supplied):
         return supplied[:12].lower()
     try:
@@ -295,6 +298,10 @@ def export(root: Path = ROOT, python_executable: str = sys.executable, dry_run: 
         "version": version,
         "revision": source_revision(root),
         "chip": "ESP32-S3",
+        "hardware_product": "Elecrow AI Camera Development Board",
+        "hardware_model": "SAD00006D",
+        "hardware_revision": "V1.1",
+        "product_url": "https://www.elecrow.com/ai-camera-development-board-vision-sensor-board-powered-by-esp32.html",
         "flash_size": "16MB",
         "browser_flash_mode": BROWSER_FLASH_MODE,
         "factory_sha256": checksums[FACTORY_NAME],

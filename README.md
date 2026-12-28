@@ -1,8 +1,8 @@
 # Elecrow Local AI Camera Assistant
 
-**Local Vision** turns the Elecrow ESP32-S3 AI Camera Module into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
+**Local Vision** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
 
-Current release: **v0.8.1**
+Current release: **v0.8.3**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -55,18 +55,31 @@ This repository contains only the device firmware, its temporary setup portal, t
 
 ## Supported hardware
 
-The ready firmware targets the **Elecrow ESP32-S3 AI Camera Module** used by this project:
+This firmware is built for the following device:
 
-- ESP32-S3 with PSRAM
-- 16 MB flash
-- 240 x 284 ST7789 display
-- capacitive touch controller
-- GC2145 camera
-- microphone and speaker
-- white sensor LED and RGB LED
-- microSD slot
+**[Elecrow AI Camera Development Board Powered by ESP32 with 1.83-inch screen](https://www.elecrow.com/ai-camera-development-board-vision-sensor-board-powered-by-esp32.html)**
 
-The supplied firmware images are not intended for unrelated ESP32-S3 boards or different display and camera pinouts.
+| Item | Supported target |
+| --- | --- |
+| Elecrow model / SKU | `SAD00006D` |
+| Hardware revision | **V1.1** pin and reset layout used by this repository |
+| Main chip | ESP32-S3R8, dual-core, up to 240 MHz |
+| Memory | 8 MB PSRAM, 16 MB Flash |
+| Camera | GC2145, 2 MP |
+| Display | 1.83-inch capacitive touchscreen with the tested ST7789 mapping |
+| Audio | Built-in MEMS microphone and 8 ohm / 1 W speaker |
+| Other hardware used | White fill light, RGB LED, BOOT/AI button and USB-C |
+
+The ready firmware is **not** intended for a generic ESP32-CAM, a CrowPanel display, another Elecrow camera board, or a board with different display, touch, camera, audio or AW9523 wiring.
+
+The implementation in `include/board_pins.h` targets the Elecrow **V1.1** reset and IO-expander layout. Elecrow documents that V1.1 moved the LCD, camera and touch reset signals to the AW9523 expander. V1.0 has not been validated with this firmware.
+
+Elecrow's current sales material describes the screen as 320 x 240, while this working firmware uses a 240 x 284 display and touch canvas. The tested firmware geometry is intentionally left unchanged. Do not alter the display constants only to match the marketing table without testing the physical board.
+
+Hardware references:
+
+- [Elecrow product page](https://www.elecrow.com/ai-camera-development-board-vision-sensor-board-powered-by-esp32.html)
+- [Elecrow hardware Wiki](https://www.elecrow.com/wiki/AI-Camera-Development-Board-Vision-Sensor-Board-Powered-By-ESP32.html)
 
 ## Updating the camera
 
@@ -204,6 +217,16 @@ The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080`
 
 The camera and LocalAI host must be able to communicate on the LAN. Guest Wi-Fi and client-isolation modes can prevent device-to-device traffic.
 
+### One backend, multiple devices
+
+A single LocalAI instance can serve this camera, the CrowPanel assistant and other compatible clients. Devices do not need to be the same model. Each client only needs network access to the same API and the model identifiers it uses.
+
+Models are installed once on the LocalAI host. Every device keeps its own server address, optional API key and selected model names. Concurrent vision, chat, STT and TTS requests still share the host CPU, RAM and GPU memory, so a small server may need requests to be staggered or heavier models to be split across separate LocalAI instances.
+
+### English and Polish
+
+The easiest complete voice setup is English because the documented Pocket TTS example loads an English model by default. Polish text answers and Polish speech recognition can be used with a suitable chat model and `whisper-1`. Spoken Polish answers require a LocalAI TTS model and voice that explicitly support Polish. TTS can also be left disabled while camera analysis, chat and transcription continue to work.
+
 If the display shows `Gateway HTTP 404`, select **LocalAI direct**, discover models, and save. A signed compatibility gateway is never silently switched to unsigned HTTP. HTTP 200 on `/v1/models` means the API responded; a missing model is reported separately. Listed models can still fail when loaded or called. The detailed backend guide, including direct API tests, is in [docs/LOCALAI_SETUP.md](docs/LOCALAI_SETUP.md).
 
 ## Interface and gestures
@@ -278,6 +301,22 @@ bash scripts/build_site.sh
 
 The version is defined once in `VERSION` and generated into `include/generated_version.h`. The number shown on the camera and in browser firmware manifests comes from the same source.
 
+### Cloudflare Pages publishing
+
+This repository does not use GitHub Actions. Cloudflare Pages is the only automatic build path.
+
+Use these project settings:
+
+```text
+Build command:          bash scripts/build_site.sh
+Build output directory: web
+Root directory:         repository root
+```
+
+On every deployment, Cloudflare compiles the ESP32-S3 firmware, recreates `web/firmware/`, generates both browser manifests and publishes the updated static site. Local compilation remains available through the PlatformIO commands above.
+
+The normal browser update publishes the bootloader, partition table, OTA boot data and application, but does not write the NVS partition at `0x9000`. Keeping **Erase device** disabled preserves settings. The clean-install manifest uses the merged factory image and is the intentional reset path.
+
 ## Project layout
 
 ```text
@@ -285,7 +324,7 @@ include/          Firmware configuration and board definitions
 src/              ESP32-S3 camera firmware
 scripts/          Version generation and build entry point
 tools/            Firmware export utility and pinned build requirements
-web/              Static update page and device photographs
+web/              Static update page, device photographs and project previews
 docs/             LocalAI, interface and compatibility documentation
 ```
 
@@ -306,10 +345,45 @@ See [SECURITY.md](SECURITY.md) for the complete security model.
 
 ## More projects
 
-- [CrowPanel Rotary Buddy](https://crowpanel-rotary-buddy.lepczynski.it/)
-- [CrowPanel Pocket Arcade](https://pocket-arcade.lepczynski.it/)
-- [Admin Toolkit](https://admintoolkit.lepczynski.it/)
-- [ESP32 E-Paper Weather Station](https://github.com/lepczynski-cloud/esp32-e-paper-weather-station)
+The project page also links to other open-source hardware and local-first tools. The images below are real project photographs or application screenshots unless a preview is explicitly marked as illustrative.
+
+<table>
+  <tr>
+    <td width="50%">
+      <a href="https://crowpanel-rotary-buddy.lepczynski.it/"><img src="web/assets/projects/rotary-buddy.webp" alt="Real CrowPanel Rotary Buddy device on a desk"></a><br>
+      <strong>CrowPanel Rotary Buddy</strong><br>
+      A USB media controller that becomes an animated desk companion when the controls are idle.<br>
+      <a href="https://crowpanel-rotary-buddy.lepczynski.it/">Project site</a> · <a href="https://github.com/lepczynski-cloud/CrowPanel-Rotary-Buddy">Source</a>
+    </td>
+    <td width="50%">
+      <a href="https://pocket-arcade.lepczynski.it/"><img src="web/assets/projects/pocket-arcade.webp" alt="Illustrative preview of the six CrowPanel Pocket Arcade games"></a><br>
+      <strong>CrowPanel Pocket Arcade</strong><br>
+      Six original touchscreen games running directly on the 2.8-inch CrowPanel. The image is an illustrative project preview.<br>
+      <a href="https://pocket-arcade.lepczynski.it/">Project site</a> · <a href="https://github.com/lepczynski-cloud/crowpanel-pocket-arcade">Source</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <a href="https://admintoolkit.lepczynski.it/"><img src="web/assets/projects/admin-toolkit.webp" alt="Admin Toolkit browser dashboard"></a><br>
+      <strong>Online Admin Toolkit</strong><br>
+      Browser tools for CIDR, chmod, cron, time zones and everyday administration, with calculations performed locally.<br>
+      <a href="https://admintoolkit.lepczynski.it/">Open tools</a> · <a href="https://github.com/lepczynski-cloud/admin-toolkit">Source</a>
+    </td>
+    <td width="50%">
+      <a href="https://asciicamera.lepczynski.it/"><img src="web/assets/projects/ascii-camera-studio.webp" alt="ASCII Camera Studio application preview"></a><br>
+      <strong>ASCII Camera Studio</strong><br>
+      Convert camera input, images and videos into customizable ASCII art without uploading source files.<br>
+      <a href="https://asciicamera.lepczynski.it/">Open studio</a> · <a href="https://github.com/lepczynski-cloud/ascii-camera-studio">Source</a>
+    </td>
+  </tr>
+</table>
+
+More from the same workbench:
+
+- [CrowPanel AI Assistant](https://github.com/lepczynski-cloud/crowpanel_AI_assistant) - LocalAI-powered assistant for the 7-inch ESP32-S3 panel.
+- [ESP32 Admin Pocket Toolkit](https://esp32-admin-toolkit.lepczynski.it/) - Eight offline networking, Linux and infrastructure tools on a small touchscreen.
+- [ESP32 PC Control Deck](https://github.com/lepczynski-cloud/ESP32-PC-Control-Deck) - PC telemetry and configurable actions over one USB connection.
+- [ESP32 E-Paper Weather Station](https://github.com/lepczynski-cloud/esp32-e-paper-weather-station) - Weather information with local greenhouse sensor nodes and an e-paper display.
 
 ## License
 

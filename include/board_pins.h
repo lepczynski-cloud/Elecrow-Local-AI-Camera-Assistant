@@ -4,7 +4,7 @@
 
 namespace board {
 
-// Elecrow AI Camera Development Board V1.1 pin map.
+// Elecrow AI Camera Development Board SAD00006D, hardware V1.1 pin map.
 inline constexpr int I2C_SCL = 15;
 inline constexpr int I2C_SDA = 16;
 inline constexpr uint8_t AW9523_ADDRESS = 0x5A;

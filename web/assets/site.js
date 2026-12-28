@@ -66,7 +66,7 @@ async function initializeInstallers() {
       validateInstaller(id, option, info)
     ));
     meta.textContent = 'Published release: v' + info.version +
-      ' · ESP32-S3 · SHA-256 checksums included';
+      ' · SAD00006D / ESP32-S3 · SHA-256 checksums included';
     hero.textContent = 'Latest published firmware: v' + info.version;
   } catch (error) {
     Object.keys(options).forEach((id) => {
