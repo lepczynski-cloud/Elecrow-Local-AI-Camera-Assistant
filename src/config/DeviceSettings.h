@@ -69,6 +69,7 @@ struct DeviceSettings {
   String ttsModel = "pocket-tts";  // Neutral English model
   String playfulTtsModel = "pocket-tts";
   String ttsVoice = "eponine";  // Playful English profile
+  String playfulVoiceInstructions;  // Optional override, empty = firmware default
   String neutralTtsVoice = "alba";
   String polishTtsModel = "piper-pl-gosia-medium-crispasr";
   String polishTtsVoice = "default";  // Use the Polish model's own speaker

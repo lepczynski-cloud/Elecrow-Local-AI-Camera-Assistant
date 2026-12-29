@@ -1,4 +1,5 @@
 #include "DeviceSettings.h"
+#include "app_config.h"
 
 #include <Preferences.h>
 #include <esp_system.h>
@@ -295,6 +296,11 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   // model is never selected merely because the conversation is in Polish.
   const String savedPlayfulModel = preferences.getString("tts_play_model", settings_.ttsModel);
   settings_.playfulTtsModel = isAllowedModel(savedPlayfulModel) ? savedPlayfulModel : settings_.ttsModel;
+  // Optional key: older firmware has no custom style, and keeps its settings.
+  const String savedStyle = preferences.getString("tts_style", "");
+  settings_.playfulVoiceInstructions =
+      savedStyle.length() <= app_config::MAX_VOICE_STYLE_BYTES && isSafeText(savedStyle)
+          ? savedStyle : String();
   const String neutralDefault = settings_.ttsModel == "pocket-tts"
       ? String("alba") : settings_.ttsVoice;
   const String savedNeutral = preferences.getString("tts_neutral", neutralDefault);
@@ -408,6 +414,11 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   ok = preferences.putString("tts_voice", candidate.ttsVoice) > 0 && ok;
   ok = preferences.putString("tts_neutral", candidate.neutralTtsVoice) > 0 && ok;
   ok = preferences.putString("tts_play_model", candidate.playfulTtsModel) > 0 && ok;
+  if (candidate.playfulVoiceInstructions.length()) {
+    ok = preferences.putString("tts_style", candidate.playfulVoiceInstructions) > 0 && ok;
+  } else if (preferences.isKey("tts_style")) {
+    ok = preferences.remove("tts_style") && ok;
+  }
   ok = preferences.putString("tts_pl_model", candidate.polishTtsModel) > 0 && ok;
   ok = preferences.putString("tts_pl_voice", candidate.polishTtsVoice) > 0 && ok;
   ok = preferences.putBool("event_remarks", candidate.eventRemarks) == 1 && ok;
@@ -645,6 +656,11 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
       !isSafeName(candidate.neutralTtsVoice, 160) ||
       !isSafeName(candidate.polishTtsVoice, 160)) {
     error = "The TTS voice must contain 1 to 160 characters and no line breaks.";
+    return false;
+  }
+  if (candidate.playfulVoiceInstructions.length() > app_config::MAX_VOICE_STYLE_BYTES ||
+      !isSafeText(candidate.playfulVoiceInstructions)) {
+    error = "The English Playful voice description must be at most 900 bytes without line breaks.";
     return false;
   }
   if (candidate.localAiApiKey.length() > kMaximumApiKeyBytes ||

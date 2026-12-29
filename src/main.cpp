@@ -39,6 +39,10 @@ UiControlState controls;
 String modelNotice = "Add favorites in Setup AP";
 String speechNotice = "Test tone, then test voice.";
 String lastChatError;
+// One recent voice exchange in RAM only; no recordings or additional flash writes.
+String previousConversationUser;
+String previousConversationAnswer;
+uint8_t turnsUntilInvitation = 3;
 
 bool settingsReady = false;
 bool clientReady = false;
@@ -239,7 +243,14 @@ void clearPendingCapture() {
   lastCaptureCountdown = 255;
 }
 
+void clearConversationContext() {
+  previousConversationUser = "";
+  previousConversationAnswer = "";
+  turnsUntilInvitation = static_cast<uint8_t>(2U + esp_random() % 3U);
+}
+
 void stopVoiceSession() {
+  clearConversationContext();
   voiceSessionActive = false;
   voiceListenScheduled = false;
   voiceListenAt = 0;
@@ -529,9 +540,24 @@ size_t speechChunkEnd(const String& text, const size_t offset, const size_t limi
         (i + 1U == text.length() || text[i+1U] == ' ' || text[i+1U] == '\n') &&
         i + 1U - offset >= 28U) sentence = i + 1U;
   }
-  if (sentence) return sentence;
+  // Avoid making a tiny first chunk just because its sentence ends early.
+  if (sentence >= offset + limit / 2U) return sentence;
   if (space > offset + limit / 3U) return space;
   return end;
+}
+
+String boundedContext(const String& text, const size_t limit) {
+  if (text.length() <= limit) return text;
+  // A hard UTF-8-safe bound; do not keep large model replies in RAM.
+  size_t end = limit;
+  while (end && (static_cast<uint8_t>(text[end]) & 0xC0U) == 0x80U) --end;
+  return text.substring(0, end);
+}
+
+void rememberConversation(const String& question, const String& answer) {
+  if (!voiceSessionActive || !question.length() || !answer.length()) return;
+  previousConversationUser = boundedContext(question, app_config::CHAT_CONTEXT_QUESTION_BYTES);
+  previousConversationAnswer = boundedContext(answer, app_config::CHAT_CONTEXT_ANSWER_BYTES);
 }
 
 bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs = 0) {
@@ -543,11 +569,11 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
     speechNotice = "TTS: Wi-Fi/API not ready.";
     return false;
   }
-  // Short replies keep a single request; long ones start with a short phrase.
-  // Never silently truncate the displayed reply, and never start the mic
-  // before all chunks have played (unless the user takes the turn).
+  // Keep normal replies in one natural WAV, without the old forced short first
+  // chunk. Exceptional longer replies use bounded chunks. Never truncate the
+  // text or start the mic before playback ends (unless the user takes the turn).
   size_t offset = 0;
-  size_t limit = text.length() > app_config::TTS_CHUNK_BYTES ? 160U : app_config::TTS_CHUNK_BYTES;
+  size_t limit = app_config::TTS_CHUNK_BYTES;
   while (offset < text.length()) {
     const size_t end = speechChunkEnd(text, offset, limit);
     if (end <= offset) {
@@ -566,12 +592,14 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
     const uint32_t started = millis();
     display.setConversationStatus("Preparing speech...", voiceSessionActive);
     if (!localAi.synthesize(speech, languageCode(), false, audioId, error, timeoutMs)) {
-      // A verbose or high-rate WAV can still exceed the bound. Split once
-      // rather than lose the whole response. Never retry a missing model or
-      // a network failure automatically.
-      if (limit > 120U && speech.length() > 120U && error.indexOf("audio size limit") >= 0) {
-        limit = 120U;
-        Serial.println("[audio] WAV too large; splitting this chunk");
+      // Reduce the chunk only when the actual WAV is too big, not for HTTP,
+      // model or timeout errors. Keep the smaller limit for the remaining text
+      // to avoid repeating an expensive failed synthesis at each boundary.
+      if (limit > app_config::TTS_MIN_CHUNK_BYTES &&
+          speech.length() > app_config::TTS_MIN_CHUNK_BYTES &&
+          error.indexOf("audio size limit") >= 0) {
+        limit = std::max<size_t>(app_config::TTS_MIN_CHUNK_BYTES, speech.length() / 2U);
+        Serial.println("[audio] WAV too large; reducing speech chunk limit");
         continue;
       }
       Serial.println("[audio] local TTS unavailable: " + error);
@@ -585,7 +613,6 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
     if (!playAudioId(audioId, interrupted)) return false;
     if (interrupted) return true;
     offset = end;
-    limit = app_config::TTS_CHUNK_BYTES;
   }
   return true;
 }
@@ -704,6 +731,7 @@ void presentAssistantResponse(const AssistantResponse& response,
       static_cast<unsigned>(response.transcript.length()));
   lastConversationKind = kind;
   const bool isVoice = kind == ConversationKind::Voice;
+  if (isVoice) rememberConversation(response.transcript, response.text);
   // Never wait for TTS generation or playback before displaying the answer.
   const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(response.transcript, response.text,
@@ -725,6 +753,7 @@ void presentAssistantResponse(const AssistantResponse& response,
 
 void presentLocalVoiceResult(const String& transcript, const String& answer) {
   lastConversationKind = ConversationKind::Voice;
+  rememberConversation(transcript, answer);
   const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(transcript, answer, "Ask again", "On-device reply");
   display.setConversationStatus(willSpeak ? "Preparing speech..." : "On-device reply",
@@ -797,11 +826,23 @@ void runAssistantQuery(const String& imageId, const String& transcript,
     display.showBusy("LOCAL AI", hasImage ? "Analyzing the confirmed camera frame..."
                                          : "Answering your question locally...");
   }
+  const bool voiceTextTurn = kind == ConversationKind::Voice && !hasImage;
+  const bool detailed = voiceTextTurn && (wantsDetailedReply(transcript) ||
+      (voiceSessionActive && acceptsDetailOffer(transcript, previousConversationAnswer)));
   String prompt = hasImage ? (transcript.length() > 0
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
-                           : app_config::VOICE_PROMPT;
-  if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
+                           : detailed ? app_config::VOICE_DETAIL_PROMPT : app_config::VOICE_PROMPT;
+  if (playfulEnglish()) {
+    prompt += app_config::PLAYFUL_PROMPT;
+    if (voiceTextTurn && !detailed) {
+      if (turnsUntilInvitation > 0U) --turnsUntilInvitation;
+      if (turnsUntilInvitation == 0U) {
+        prompt += app_config::VOICE_INVITATION_PROMPT;
+        turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
+      }
+    }
+  }
   if (polishLanguage()) prompt += " Odpowiadaj naturalnie i neutralnie, bez flirtu. Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
   AssistantResponse response;
   String error;
@@ -812,7 +853,9 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                    hasImage && localAi.usesLocalAi()
                        ? settingsStore.current().visionModel
                        : settingsStore.current().aiModel, languageCode(),
-                   false, response, error)) {
+                   false, response, error,
+                   voiceTextTurn && voiceSessionActive ? previousConversationUser : String(),
+                   voiceTextTurn && voiceSessionActive ? previousConversationAnswer : String())) {
     if (hasImage) services.visionCheck = true;
     else { services.chatCheck = true; lastChatError = error; }
     // Inference failure is not a failed health check of the whole API.
@@ -972,12 +1015,14 @@ void startVoiceConversation(const bool playGreeting) {
     busy = false;
     return;
   }
+  if (playGreeting || !voiceSessionActive) clearConversationContext();
   voiceSessionActive = true;
   voiceListenScheduled = false;
   unclearTranscripts = 0;
   lastConversationKind = ConversationKind::Voice;
   if (playGreeting) {
     const String greeting = greetingText();
+    rememberConversation(polishLanguage() ? String("Zacznij rozmowę.") : String("Start a conversation."), greeting);
     const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
     display.showConversation("", greeting, "Ask again",
                              willSpeak ? "Preparing greeting..." : "Ready for your question");

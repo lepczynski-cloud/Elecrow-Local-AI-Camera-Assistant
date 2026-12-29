@@ -356,6 +356,12 @@ void ConfigPortal::handleSave() {
   candidate.neutralTtsVoice.trim();
   candidate.playfulTtsModel = server_.arg("tts_play_model");
   candidate.playfulTtsModel.trim();
+  if (server_.hasArg("tts_style")) {
+    candidate.playfulVoiceInstructions = server_.arg("tts_style");
+    candidate.playfulVoiceInstructions.replace("\r", " ");
+    candidate.playfulVoiceInstructions.replace("\n", " ");
+    candidate.playfulVoiceInstructions.trim();
+  }
   candidate.polishTtsModel = server_.arg("tts_pl_model");
   candidate.polishTtsModel.trim();
   candidate.polishTtsVoice = server_.arg("tts_pl_voice");
@@ -544,7 +550,7 @@ String ConfigPortal::renderPasswordChange(const String& notice) const {
 String ConfigPortal::renderSettings(const String& notice) const {
   const DeviceSettings& settings = settingsStore_.current();
   String body;
-  body.reserve(15000 + settings.serverCaPem.length());
+  body.reserve(17000 + settings.serverCaPem.length() + settings.playfulVoiceInstructions.length());
   body += F("<span class='version'>firmware v");
   body += app_config::FIRMWARE_VERSION;
   body += F("</span><h1>Local Vision camera</h1>");
@@ -615,13 +621,18 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<label for='tts_voice'>Playful English voice (Pocket TTS: eponine, azelma, cosette)</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
           htmlEscape(settings.ttsVoice) + "'>";
+  body += F("<label for='tts_style'>Optional Playful English voice description (VoiceDesign)</label>");
+  body += "<textarea id='tts_style' name='tts_style' maxlength='900' spellcheck='false' placeholder='" +
+          htmlEscape(String(app_config::VIVI_VOICE_INSTRUCTIONS)) + "'>" +
+          htmlEscape(settings.playfulVoiceInstructions) + "</textarea>";
+  body += F("<p class='muted'>Leave blank for the current firmware voice design. Paste a description you have auditioned in LocalAI if you want to adjust timbre, pitch, pace or acting without flashing again. Only instruction-capable English Playful TTS models use it; fixed voice presets and Polish are unaffected.</p>");
   body += F("<label for='tts_neutral'>Neutral English voice (Pocket TTS: alba)</label>");
   body += "<input id='tts_neutral' name='tts_neutral' maxlength='160' required value='" +
           htmlEscape(settings.neutralTtsVoice) + "'>";
   body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
   body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
           htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original warm, playful voice description. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the installed ID (e.g. piper-pl-gosia-medium-crispasr, or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
+  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the installed ID (e.g. piper-pl-gosia-medium-crispasr, or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");

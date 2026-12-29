@@ -51,3 +51,8 @@ bool isVisionIntent(const String& transcript);
 
 // Detects an explicit request to stop an active continuous conversation.
 bool isStopConversationIntent(const String& transcript);
+
+// Explicit requests for a longer spoken answer; normal turns remain brief.
+bool wantsDetailedReply(const String& transcript);
+// A short affirmative reply may accept a preceding offer to expand an answer.
+bool acceptsDetailOffer(const String& transcript, const String& previousAnswer);

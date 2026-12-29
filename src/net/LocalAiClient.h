@@ -54,7 +54,9 @@ class LocalAiClient {
                   String& transcript, String& error);
   bool ask(const String& imageId, const String& transcript,
            const String& prompt, const String& model, const String& language,
-           bool synthesize, AssistantResponse& response, String& error);
+           bool synthesize, AssistantResponse& response, String& error,
+           const String& previousUser = String(),
+           const String& previousAssistant = String());
   bool synthesize(const String& text, const String& language,
                   bool appendFollowUp, String& audioId, String& error,
                   uint16_t timeoutMs = 0);
@@ -79,7 +81,8 @@ class LocalAiClient {
                         String& error);
   bool directAsk(const String& transcript, const String& prompt,
                  const String& model, const String& language,
-                 AssistantResponse& response, String& error);
+                 AssistantResponse& response, String& error,
+                 const String& previousUser, const String& previousAssistant);
   bool directSynthesize(const String& text, const String& language,
                         bool appendFollowUp, String& audioId, String& error,
                         uint16_t timeoutMs = 0);

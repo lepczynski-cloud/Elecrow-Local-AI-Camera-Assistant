@@ -628,7 +628,8 @@ bool LocalAiClient::directTranscribe(const String& language,
 bool LocalAiClient::ask(const String& imageId, const String& transcript,
                         const String& prompt, const String& model,
                         const String& language, const bool synthesizeOutput,
-                        AssistantResponse& response, String& error) {
+                        AssistantResponse& response, String& error,
+                        const String& previousUser, const String& previousAssistant) {
   response = AssistantResponse{};
   const bool hasImage = imageId.length() > 0;
   const bool hasTranscript = transcript.length() > 0;
@@ -649,7 +650,8 @@ bool LocalAiClient::ask(const String& imageId, const String& transcript,
       error = "The confirmed LocalAI camera frame is no longer available.";
       return false;
     }
-    if (!directAsk(transcript, prompt, model, language, response, error)) {
+    if (!directAsk(transcript, prompt, model, language, response, error,
+                   previousUser, previousAssistant)) {
       directImageJpeg_.reset();
       return false;
     }
@@ -720,13 +722,23 @@ bool LocalAiClient::ask(const String& imageId, const String& transcript,
 
 bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
                               const String& model, const String& language,
-                              AssistantResponse& response, String& error) {
+                              AssistantResponse& response, String& error,
+                              const String& previousUser, const String& previousAssistant) {
   String systemPrompt = prompt;
   systemPrompt += language == "pl" ? " Odpowiadaj po polsku." : " Reply in English.";
   const String userText = transcript.length() > 0
       ? transcript : (language == "pl" ? String("Co widzisz na tym obrazie?")
                                         : String("What can you see in this image?"));
   const bool hasImage = !directImageJpeg_.empty();
+  // One bounded prior text exchange, passed as ordinary messages, not as system
+  // instructions. Keep compact vision requests and health probes stateless.
+  String contextMessages;
+  if (!hasImage && previousUser.length() && previousAssistant.length() &&
+      previousUser.length() <= app_config::CHAT_CONTEXT_QUESTION_BYTES &&
+      previousAssistant.length() <= app_config::CHAT_CONTEXT_ANSWER_BYTES) {
+    contextMessages = ",{\"role\":\"user\",\"content\":\"" + jsonEscape(previousUser) +
+        "\"},{\"role\":\"assistant\",\"content\":\"" + jsonEscape(previousAssistant) + "\"}";
+  }
   for (uint8_t attempt = 0; attempt < 2; ++attempt) {
     error = "";
     response.text = "";
@@ -736,10 +748,13 @@ bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
     // model config, and never retry network/HTTP failures automatically.
     const String commonPrefix =
         "{\"model\":\"" + jsonEscape(model) +
-        "\",\"stream\":false,\"temperature\":0.3,\"max_tokens\":" +
-        String(maxTokens) + ",\"metadata\":{\"enable_thinking\":\"false\"},"
+        "\",\"stream\":false,\"temperature\":" +
+        String(!hasImage && settings_.playfulPersonality && language == "en" &&
+               prompt.indexOf(app_config::PLAYFUL_PROMPT) >= 0 ? "0.55" : "0.3") +
+        ",\"max_tokens\":" + String(maxTokens) +
+        ",\"metadata\":{\"enable_thinking\":\"false\"},"
         "\"messages\":[{\"role\":\"system\",\"content\":\"" +
-        jsonEscape(systemPrompt) + "\"},{\"role\":\"user\",\"content\":";
+        jsonEscape(systemPrompt) + "\"}" + contextMessages + ",{\"role\":\"user\",\"content\":";
     String responseBody;
     const uint32_t started = millis();
     if (!hasImage) {
@@ -924,7 +939,13 @@ bool LocalAiClient::directSynthesize(const String& text,
   request["input"] = speechText;
   const bool voiceDesign = !polish && model.indexOf("voicedesign") >= 0;
   if (!polish && settings_.playfulPersonality && model != "pocket-tts") {
-    request["instructions"] = "Adult woman, natural English. Silky, intimate mid-low pitch, soft breathy resonance, warm audible smile. Confident, playfully seductive, teasing and mischievous, with a hint of amused sarcasm. Speak at a relaxed conversational pace, gently stretch a teasing word, pause briefly before the punchline, lift pitch with mock surprise then finish with a low, smiling cadence. Expressive close-mic delivery, clear consonants, natural volume. Never monotone, formal, robotic or exaggerated whispering.";
+    // Fixed voices and saved synthetic references retain their own timbre.
+    if (!voice.startsWith("localai://voice-profiles/") || voiceDesign) {
+      if (settings_.playfulVoiceInstructions.length())
+        request["instructions"] = settings_.playfulVoiceInstructions;
+      else
+        request["instructions"] = app_config::VIVI_VOICE_INSTRUCTIONS;
+    }
   } else if (voiceDesign) {
     request["instructions"] = "An original adult female voice with a warm, calm and clear speaking style.";
   }

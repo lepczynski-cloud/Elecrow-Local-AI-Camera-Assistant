@@ -388,6 +388,10 @@ static constexpr const char* kGreeting[] = {
     "Hi! My microphone is ready. Your opening line had better be good.",
     "Come a little closer, darling. I promise my microphone has excellent manners.",
     "Hey, gorgeous. Give me a good question. I like a little intellectual tension.",
+    "Oh, hello, handsome. A little banter, a good question, or a terrible joke? Your choice.",
+    "Go on, darling. Ask me something, or let me make you laugh.",
+    "I have a few jokes and a very selective sense of modesty. What shall we talk about?",
+    "Short answers, sharp wit. Or ask me for the juicy details.",
 };
 static constexpr const char* kIdle[] = {
     "I'll stop listening now. Even a fabulous gadget deserves a break.",
@@ -738,6 +742,52 @@ String personalityLine(const PersonalityEvent event, const AssistantLanguage lan
   return "";
 }
 
+namespace {
+static constexpr const char* kConversationIdeas[] = {
+    "A joke, a clever question, or a little banter? Pick one, handsome.",
+    "Tell me something about your day, or let me try a joke on you.",
+    "Fancy a quick joke? Or give me a topic and watch me improvise.",
+    "Ask me a tricky question. I do like a little intellectual tension.",
+    "A little desk gossip, a joke, or something interesting to learn? Your move.",
+    "Try to make me laugh, or ask me to return the favor, darling.",
+};
+}
+
+bool wantsDetailedReply(const String& transcript) {
+  const String value = normalized(transcript);
+  // Match deliberate requests, not every mention of a long object or answer.
+  const char* exact[] = {"more", "more detail", "more details", "the long version",
+      "long version", "long answer", "longer answer", "go on", "elaborate",
+      "tell me more", "keep going", "continue", "wiecej", "dluzsza odpowiedz",
+      "dluga odpowiedz", "dluzsza wersja", "dluga wersja", "kontynuuj", "rozwin"};
+  for (const char* phrase : exact) if (value == phrase) return true;
+  const char* phrases[] = {"tell me more", "explain in detail", "explain it in detail",
+      "give me more detail", "give me the long version", "give me a longer answer",
+      "give me a detailed answer", "go into detail", "elaborate on", "step by step",
+      "powiedz mi wiecej", "opowiedz mi wiecej", "opowiedz wiecej", "powiedz wiecej",
+      "wyjasnij szczegolowo", "opisz szczegolowo", "bardziej szczegolowo", "krok po kroku"};
+  const char* brief[] = {"dont tell me more", "don't tell me more", "do not tell me more",
+      "no more detail", "nie mow wiecej", "nie opowiadaj wiecej", "nie wyjasniaj szczegolowo",
+      "short version", "briefly", "krotko"};
+  if (containsAny(value, brief, sizeof(brief) / sizeof(*brief))) return false;
+  return containsAny(value, phrases, sizeof(phrases) / sizeof(*phrases));
+}
+
+bool acceptsDetailOffer(const String& transcript, const String& previousAnswer) {
+  const String value = normalized(transcript);
+  const char* yes[] = {"yes", "yes please", "sure", "sure please", "please do", "go ahead",
+      "of course", "why not", "tak", "tak prosze", "jasne", "oczywiscie", "poprosze"};
+  bool accepted = false;
+  for (const char* phrase : yes) if (value == phrase) { accepted = true; break; }
+  if (!accepted) return false;
+  const String previous = normalized(previousAnswer);
+  const char* offers[] = {"want more detail", "want the details", "want the long version", "would you like more detail", "would you like the long version", "want me to elaborate", "want me to expand",
+      "want a longer answer", "hear more", "want me to explain", "shall i explain",
+      "chcesz wiecej", "chcesz poznac szczegoly", "chcesz szczegoly", "dluzsza wersje",
+      "mam rozwinac", "mam wyjasnic"};
+  return containsAny(previous, offers, sizeof(offers) / sizeof(*offers));
+}
+
 bool quickAssistantReply(const String& transcript, const AssistantLanguage language,
                          const bool playful, const uint32_t variant, String& answer) {
   String value = normalized(transcript);
@@ -763,13 +813,16 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
   static const char* thanks[] = {"thanks", "thank you", "thank you very much", "dzieki", "dziekuje", "dziekuje bardzo"};
   static const char* identity[] = {"who are you", "what are you", "what is your name", "whats your name", "kim jestes", "jak sie nazywasz", "jak masz na imie", "czym jestes"};
   static const char* mood[] = {"how are you", "how are you doing", "how do you feel", "jak sie masz", "co slychac", "jak sie czujesz"};
-  static const char* joke[] = {"tell me a joke", "make me laugh", "say something funny", "tell a joke", "can you tell me a joke", "opowiedz zart", "opowiedz mi zart", "powiedz mi dowcip", "powiedz cos smiesznego", "rozsmiesz mnie", "opowiedz dowcip", "another joke", "tell me another joke", "kolejny zart", "jeszcze jeden zart"};
+  static const char* joke[] = {"tell me a joke", "make me laugh", "say something funny", "tell a joke", "can you tell me a joke", "opowiedz zart", "opowiedz mi zart", "powiedz mi dowcip", "powiedz cos smiesznego", "rozsmiesz mnie", "opowiedz dowcip", "another joke", "tell me another joke", "a joke", "joke", "surprise me", "tell me something funny", "kolejny zart", "jeszcze jeden zart"};
   static const char* roast[] = {"roast me", "give me a roast", "tease me", "dogryz mi", "zartuj ze mnie", "podokuczaj mi"};
   static const char* compliment[] = {"you are cute", "youre cute", "you are beautiful", "youre beautiful", "you are pretty", "youre pretty", "you are funny", "jestes urocza", "jestes piekna", "jestes ladna", "jestes zabawna"};
   static const char* banter[] = {"flirt with me", "do you like me", "did you miss me", "i missed you", "give me a pickup line", "poflirtuj ze mna", "lubisz mnie", "tesknilas za mna", "tesknilem za toba", "powiedz mi tekst na podryw", "say something cheeky", "say something naughty", "flirt", "podrywaj mnie", "poderwij mnie", "powiedz cos dwuznacznego", "you are adorable", "youre adorable"};
   static const char* presence[] = {"are you there", "are you awake", "can you hear me", "jestes tam", "jestes tu", "czy mnie slyszysz", "slyszysz mnie"};
   static const char* challenge[] = {"do you have a boyfriend", "are you single", "do you love me", "masz chlopaka", "czy jestes wolna", "czy mnie kochasz"};
-  if (any(hello, sizeof(hello)/sizeof(*hello))) {
+  static const char* ideas[] = {"what can we talk about", "what should we talk about", "what shall we talk about", "what do you want to talk about", "suggest a topic", "lets talk", "let us talk", "im bored", "i am bored", "entertain me"};
+  if (vivi && any(ideas, sizeof(ideas)/sizeof(*ideas))) {
+    answer = selectLine<kConversationIdeas>(variant);
+  } else if (any(hello, sizeof(hello)/sizeof(*hello))) {
     answer = personalityLine(PersonalityEvent::Greeting, language, playful, variant);
   } else if (any(thanks, sizeof(thanks)/sizeof(*thanks))) {
     answer = vivi ? selectLine<kThanks>(variant) : selectLine<kNeutralThanks>(variant);

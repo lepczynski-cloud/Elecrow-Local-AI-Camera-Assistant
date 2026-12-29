@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.9
+
+- conversational voice answers default to one short natural sentence; explicit requests for detail or acceptance of a detail offer use a longer spoken answer;
+- retain one bounded previous text exchange in RAM during a voice session in direct LocalAI mode; clear it when listening ends, never retain images or audio for history;
+- add rotating conversation starters and occasional contextual invitations to hear a joke, choose a topic or expand an answer; never pretend to have live weather or time;
+- synthesize normal replies in one WAV (up to 480 UTF-8 bytes), with larger sentence-aware chunks for long replies and a bounded smaller-chunk fallback on oversized audio; keep the existing audio memory limit;
+- refine English Vivi VoiceDesign with a more alluring, smiling, lightly husky and expressive delivery; add an optional saved voice description to Setup AP; keep existing neutral, Polish, model and voice selections;
+- document optional reusable original synthetic Voice Library profiles; preserve working audio and camera drivers, installer, photos, and the Cloudflare-only build.
+
 ## 0.8.8
 
 - more expressive adult English Vivi voice instructions, retained selected English models and voices;
