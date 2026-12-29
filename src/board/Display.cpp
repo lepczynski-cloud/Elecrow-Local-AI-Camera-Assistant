@@ -777,7 +777,7 @@ void Display::showCompanionChoice(const String& title, const String& question) {
   drawButton(125, 224, 105, 50, "Yes", ICON_CHECK, true, true);
 }
 
-void Display::showGameMenu(uint8_t cachedClips, bool canPrepare, const String& notice) {
+void Display::showGameMenu(uint8_t cachedClips, uint8_t totalClips, bool canPrepare, const String& notice) {
   screen_ = UiScreen::GameMenu;
   gameInputEnabled_ = false;
   drawBackground();
@@ -787,8 +787,10 @@ void Display::showGameMenu(uint8_t cachedClips, bool canPrepare, const String& n
   drawIcon(ICON_ERROR, 208, 73, kRed, 1);
   drawWrapped("Tap green before it disappears. Never touch red!", 18, 93, 204, 34, kText, 1, kSurface);
   String status = notice;
-  if (!status.length()) status = cachedClips == 10 ? String("10/10 voices ready on device") :
-      String(cachedClips) + "/10 voices | Start prepares missing clips";
+  if (!status.length()) {
+    status = String(cachedClips) + "/" + String(totalClips) +
+        (cachedClips == totalClips ? " voices ready on device" : " voices | Start prepares missing clips");
+  }
   drawWrapped(status, 18, 126, 204, 30, kMuted, 1, kSurface);
   drawButton(10, 168, 220, 48, "Start game", ICON_PLAY, true, true);
   drawButton(10, 224, 220, 50, "Prepare voices", ICON_VOLUME, canPrepare, false,
@@ -849,7 +851,7 @@ void Display::showGameSummary(uint8_t score, uint8_t total, const String& text) 
   gfx.print(label);
   gfx.setTextSize(1);
   drawWrapped(text, 21, 126, 198, 70, kText, 1, kSurface);
-  drawButton(10, 224, 104, 50, "Done", ICON_BACK, true, false);
+  drawButton(10, 224, 104, 50, "Rest", ICON_BACK, true, false);
   drawButton(124, 224, 106, 50, "Again", ICON_PLAY, true, true);
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2
+
+- expand Quick Touch to 28 cached spoken lines per English profile (eight hits, six misses, six traps, two intros and two endings per score tier); independently shuffle each pool without repeats across consecutive games;
+- use a bounded per-clip PCM cache budget, invalidate the old game recordings once, and retain offline playback, resumable preparation and silent mode; no beeps or network calls during rounds;
+- ask whether to play again or rest after each game; accept the summary controls during spoken feedback;
+- refine the original Playful VoiceDesign instructions for warmer, more expressive and teasing speech; add varied confirmation and invitation lines without changing saved voice overrides, neutral or Polish settings;
+- preserve hardware, partition layout, photos and the Cloudflare-only installer.
+
 ## 0.9.1
 
 - always use Vivi as the first-person local device identity, including neutral and Polish profiles, and answer identity and capability questions locally;

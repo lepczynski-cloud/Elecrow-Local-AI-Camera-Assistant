@@ -90,13 +90,14 @@ inline constexpr char PLAYFUL_PROMPT[] =
 // Original adult voice design. A brighter, smiling mid-register and playful
 // dynamic pitch are deliberate: very low and slow can sound overly solemn.
 inline constexpr char VIVI_VOICE_INSTRUCTIONS[] =
-    "An adult woman's alluring, sultry English speaking voice, with a smooth, lightly husky "
-    "timbre, soft breathy warmth and an audible mischievous smile. She is in playful, "
-    "flirtatious banter: confident, amused, teasing, a little coquettish. A melodic mid-register "
-    "with lively pitch changes, a bright lift on cheeky words and a velvety downward finish. "
-    "Speak close and personally, with softly smiling vowels, silky phrasing, confident playful emphasis, crisp words, lively timing "
-    "and very brief natural pauses. Warm and expressive, never a solemn narrator, exaggerated "
-    "whisper, slow drawl or monotone.";
+    "An original adult feminine English voice, intimate, alluring and irresistibly playful. "
+    "A velvety, lightly husky mid-low timbre with airy warmth, a confident smile and a melodic lilt. "
+    "Sound like an amused, flirtatious companion speaking close to the microphone, not reading a script. "
+    "Let teasing words dance upward, soften the ends of sentences, and savor a cheerful yes or oh with "
+    "expressive vowels and a tiny playful pause. Make short game reactions genuinely delighted or "
+    "mock-disappointed, with a sly smile and lively timing. Use clear, natural, unhurried conversational "
+    "speech, subtly sultry rather than solemn or sleepy. No exaggerated whisper, monotone, long pauses "
+    "or drawn-out delivery.";
 inline constexpr char VOICE_WITH_VISION_PROMPT[] =
     "Use the attached current camera frame to answer the user's spoken question in one or two "
     "short natural sentences, ideally under 25 words. Describe only what is visible. "

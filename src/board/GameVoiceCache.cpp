@@ -37,17 +37,45 @@ uint64_t GameVoiceCache::fingerprint(uint64_t seed, const String& value) {
   seed^=0xFFU; return seed*1099511628211ULL;
 }
 const char* GameVoiceCache::line(bool playful, uint8_t slot) {
-  // Stable, short lines: two per outcome, introduction, three final-score tiers.
-  static const char* const fun[kCount] = {
-    "Ooh, quick hands!", "Nice touch, darling.",
-    "Too slow, handsome.", "Oh, you almost had me.",
-    "Naughty! Not the red one.", "Hands off that spot, darling.",
-    "Catch green. Not red, darling. Ready?",
-    "Oh dear. Try me again?", "Not bad, handsome. Again?", "Very smooth. Another round?"};
-  static const char* const neutral[kCount] = {
-    "Good timing!", "Well done!", "Missed it. Try again.", "A little faster next time.",
-    "Red is off limits.", "Remember to tap green.", "Tap green. Avoid red. Ready?",
-    "Keep practicing. Play again?", "Nice effort. Play again?", "Excellent reflexes. Play again?"};
+  // Slots follow GameVoiceRotation::range. Very short reactions keep the game
+  // moving, while the separate introductions and endings have room to speak.
+  static const char* const fun[] = {
+    // Hit (0-7)
+    "Yeees! That's the spot.", "Ooh, quick fingers!",
+    "Oh, do that again!", "Mmm, very smooth.",
+    "Nice touch, handsome.", "That's my favorite button.",
+    "Oh, you've got skills!", "Look at you, showing off.",
+    // Miss (8-13)
+    "Oh, nearly, darling.", "A little quicker, handsome.",
+    "Don't keep me waiting!", "Missed me! Try again.",
+    "Playing hard to get?", "Come on, impress me.",
+    // Trap (14-19)
+    "Naughty! Green only.", "Wrong spot, troublemaker.",
+    "Hands off the red one!", "Ooh, breaking my rules?",
+    "Not there, silly.", "Behave, handsome!",
+    // Intro (20-21)
+    "You know where to tap. Green only, darling.",
+    "Catch green, avoid red. Show me those reflexes.",
+    // Final low (22-23), medium (24-25), high (26-27)
+    "Oh, darling. Another round, or a rest?",
+    "Practice makes perfect. Again, or rest?",
+    "Not bad, handsome. Another round, or rest?",
+    "Getting warmer. Again, or a little rest?",
+    "Very impressive! Another round, or a rest?",
+    "Such smooth moves. Again, or rest, darling?"};
+  static const char* const neutral[] = {
+    "Good timing!", "Well done!", "Nice reflexes!", "Great catch!",
+    "Right on target!", "Excellent timing!", "You got it!", "Keep it up!",
+    "Missed it. Try again.", "A little faster next time.", "Almost!",
+    "Watch the target.", "Don't give up.", "Ready for the next one?",
+    "Red is off limits.", "Remember to tap green.", "Avoid the trap.",
+    "Wrong target.", "Watch the color.", "Green targets only.",
+    "Tap green. Avoid red. Ready?", "Catch the green target. Avoid red.",
+    "Keep practicing. Play again or rest?", "Try again, or take a break?",
+    "Nice effort. Play again or rest?", "Good progress. Another game or rest?",
+    "Excellent reflexes. Play again or rest?", "Great score. Another round or rest?"};
+  static_assert(sizeof(fun) / sizeof(*fun) == kCount, "Playful game voice count");
+  static_assert(sizeof(neutral) / sizeof(*neutral) == kCount, "Neutral game voice count");
   return slot<kCount ? (playful?fun[slot]:neutral[slot]) : "";
 }
 bool GameVoiceCache::mount() {
@@ -74,7 +102,7 @@ bool GameVoiceCache::readHeader(uint8_t slot, size_t& bytes, uint32_t& digest) {
   Header h{};
   if (!f || f.read(reinterpret_cast<uint8_t*>(&h),sizeof(h))!=sizeof(h) ||
       h.magic!=kMagic || h.key!=key_ || h.reserved!=0 || h.bytes<=44U ||
-      h.bytes>kMaxClip || f.size()!=sizeof(h)+h.bytes) return false;
+      h.bytes>maxClipForSlot(slot) || f.size()!=sizeof(h)+h.bytes) return false;
   bytes=h.bytes; digest=h.digest; return true;
 }
 bool GameVoiceCache::persistent() const {
@@ -118,7 +146,7 @@ void GameVoiceCache::discard(uint8_t slot) {
 }
 bool GameVoiceCache::store(uint8_t slot, OwnedBuffer&& wav, String& error) {
   if(slot>=kCount) { error="Invalid game voice slot."; return false; }
-  if(!Audio::fitCachedSpeech(wav,kMaxClip,error)) return false;
+  if(!Audio::fitCachedSpeech(wav,maxClipForSlot(slot),error)) return false;
   if(mounted_) {
     // Write only the selected profile's slot. Incomplete writes are ignored
     // by length and digest on next use; never erase the rest of the filesystem.

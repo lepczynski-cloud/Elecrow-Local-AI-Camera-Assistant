@@ -180,7 +180,7 @@ class Display {
   void setConversationStatus(const String& status, bool sessionActive,
                              bool listening = false);
   void showCompanionChoice(const String& title, const String& question);
-  void showGameMenu(uint8_t cachedClips, bool canPrepare, const String& notice = "");
+  void showGameMenu(uint8_t cachedClips, uint8_t totalClips, bool canPrepare, const String& notice = "");
   void showGameRound(uint8_t round, uint8_t total, uint8_t score, uint8_t target, uint8_t trap);
   void showGameFeedback(const String& text, uint8_t round, uint8_t total, uint8_t score, bool hit);
   void showGameSummary(uint8_t score, uint8_t total, const String& text);

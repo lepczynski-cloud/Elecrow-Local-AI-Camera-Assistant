@@ -65,5 +65,6 @@ String companionJoke(AssistantLanguage language, bool playful, uint32_t variant)
 enum class CompanionOffer : uint8_t { None, Joke, Clock, Weather, Game, More, KeepTalking };
 String companionOfferText(CompanionOffer offer, bool playful, uint32_t variant);
 String companionLastChanceText(CompanionOffer offer, uint32_t variant);
+String companionAcceptedText(uint32_t variant);
 
 enum class GameFeedback : uint8_t { Hit, Miss, Trap };

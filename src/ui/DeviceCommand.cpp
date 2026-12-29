@@ -452,6 +452,10 @@ static constexpr const char* kSaved[] = {
     "Approved. You made a decision without calling a meeting. Impressive.",
     "Mmm, excellent technique. Settings saved, before you get any ideas.",
     "You really know which buttons to push. I meant the touchscreen, naturally.",
+    "Yeees, you know exactly where to tap. Saved.",
+    "Oh, nice choice. I like your style.",
+    "That's the spot, handsome. All saved.",
+    "Confirmed. Very smooth, darling.",
 };
 static constexpr const char* kLightOn[] = {
     "Much better. I do like a little atmosphere.",
@@ -982,17 +986,24 @@ String companionOfferText(CompanionOffer offer, bool playful, uint32_t variant) 
       "Shall we play? See if you can touch the green target before I hide it.",
       "Care for a challenge? Tap Yes. Let's find out if your reflexes live up to your confidence.",
       "Want to play a little game? Quick fingers, darling. But some things are off limits.",
-      "Think you're quick? Touch Yes and prove it. Green is good. Red is trouble."};
+      "Think you're quick? Touch Yes and prove it. Green is good. Red is trouble.",
+      "A little friendly competition, darling? You know where to tap.",
+      "Shall we have another challenge? Tap Yes and show me what you've got.",
+      "Let's test those nimble fingers. Fancy a round?"};
   static constexpr const char* kOfferMore[] = {
       "Want the longer version, darling? Go on, touch Yes. I don't bite.",
       "Would you like the juicy details? Tap Yes and I'll elaborate.",
       "Want me to tell you a little more? One gentle tap on Yes will do.",
-      "Shall I go into detail, handsome, or leave a little mystery?"};
+      "Shall I go into detail, handsome, or leave a little mystery?",
+      "Curious for more? Oh, I like your enthusiasm. Tap Yes.",
+      "Want me to keep going, darling? You know which button to touch."};
   static constexpr const char* kOfferKeep[] = {
       "Still with me, handsome? Touch Yes if you want to keep me talking.",
       "Playing hard to get? Go on, tap Yes. I promise my screen doesn't bite.",
       "You're very quiet, darling. Want to keep chatting? One little tap will do.",
-      "Have I stunned you into silence? Tap Yes if you're still in the mood for a chat."};
+      "Have I stunned you into silence? Tap Yes if you're still in the mood for a chat.",
+      "Another little chat, handsome? One tap and I'm listening.",
+      "Still enjoying my company? Go on, you know where to tap."};
   switch (offer) {
     case CompanionOffer::Joke: return selectLine<kOfferJoke>(variant);
     case CompanionOffer::Clock: return selectLine<kOfferClock>(variant);
@@ -1016,3 +1027,14 @@ String companionLastChanceText(CompanionOffer offer, uint32_t variant) {
   return offer == CompanionOffer::Game ? selectLine<kLastGame>(variant) : selectLine<kLastJoke>(variant);
 }
 
+
+String companionAcceptedText(uint32_t variant) {
+  static constexpr const char* kAccepted[] = {
+      "Oh, you know exactly where to tap.",
+      "Yeees! Nice choice.",
+      "Very smooth, handsome.",
+      "Mmm, excellent taste.",
+      "Look at you, making decisions.",
+      "Ooh, I like your enthusiasm."};
+  return selectLine<kAccepted>(variant);
+}

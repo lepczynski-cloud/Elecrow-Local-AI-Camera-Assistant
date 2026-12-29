@@ -61,8 +61,9 @@ constexpr uint32_t kChoiceTimeoutMs = 15000U;
 
 QuickTouchGame reflexGame;
 GameVoiceCache gameVoiceCache;
-uint8_t gameVoiceCursor[3] = {0, 0, 0};
+GameVoiceRotation gameVoiceRotation;
 bool gameExitRequested = false;
+bool gameReplayRequested = false;
 // Last locally chosen/calculated integer, independent of LLM history.
 number_commands::Memory numberMemory;
 
@@ -272,8 +273,8 @@ bool isGameScreen() {
 
 void clearGameState() {
   reflexGame.reset();
-  gameVoiceCursor[0] = gameVoiceCursor[1] = gameVoiceCursor[2] = 0;
   gameExitRequested = false;
+  gameReplayRequested = false;
 }
 
 void clearConversationContext() {
@@ -1257,7 +1258,12 @@ void handleCompanionChoice(bool accepted, bool expired = false) {
   const String label = offer == CompanionOffer::Joke ? "Tell me a joke" :
       offer == CompanionOffer::Clock ? "Tell me the time" : "Current weather";
   busy = true;
-  presentLocalVoiceResult(label, companionLocalAnswer(intent));
+  String answer = companionLocalAnswer(intent);
+  // Occasionally acknowledge a confirmed local offer in the same WAV as the
+  // answer. No extra synthesis request, delay, or invented device action.
+  if (playfulEnglish() && answer.length() && esp_random() % 3U == 0U)
+    answer = companionAcceptedText(esp_random()) + " " + answer;
+  presentLocalVoiceResult(label, answer);
 }
 
 void updateCompanionChoice() {
@@ -1295,7 +1301,7 @@ void selectGameVoiceCache() {
   // Invalidate only on changes that affect generated game audio. No IP,
   // password or key is written to the cache. Include the exact original lines.
   uint64_t key=14695981039346656037ULL;
-  key=GameVoiceCache::fingerprint(key, "vivi-game-audio-v1");
+  key=GameVoiceCache::fingerprint(key, "vivi-game-audio-v2");
   key=GameVoiceCache::fingerprint(key, aiBackendName(settings.backend));
   key=GameVoiceCache::fingerprint(key, playful ? settings.playfulTtsModel : settings.ttsModel);
   key=GameVoiceCache::fingerprint(key, playful ? settings.ttsVoice : settings.neutralTtsVoice);
@@ -1311,7 +1317,7 @@ bool canPrepareGameVoices() {
 }
 
 void showGameMenu(const String& notice = "") {
-  display.showGameMenu(gameVoiceCache.count(), canPrepareGameVoices(), notice);
+  display.showGameMenu(gameVoiceCache.count(), GameVoiceCache::kCount, canPrepareGameVoices(), notice);
 }
 
 void openGame() {
@@ -1382,9 +1388,15 @@ void prepareGameVoices() {
 
 bool gameAudioCancelCallback(void*) {
   UiAction action = UiAction::None;
-  if (display.consumeAnyTouch(&action) && (action == UiAction::Back || action == UiAction::BackHome || action == UiAction::ExitGame)) {
-    gameExitRequested = true;
-    return true;
+  if (display.consumeAnyTouch(&action)) {
+    if (action == UiAction::Back || action == UiAction::BackHome || action == UiAction::ExitGame) {
+      gameExitRequested = true;
+      return true;
+    }
+    if (display.screen() == UiScreen::GameSummary && action == UiAction::ReplayGame) {
+      gameReplayRequested = true;
+      return true;
+    }
   }
   if (digitalRead(board::ACTION_BUTTON) == LOW) {
     buttonConsumedByBlockingOperation = true;
@@ -1404,6 +1416,7 @@ bool playGameVoice(uint8_t slot) {
   if(ok) ok=audio.playWavInterruptible(clip.data(),clip.size(),error,gameAudioCancelCallback,nullptr,interrupted);
   busy=false;
   if(gameExitRequested) { exitGame(); return false; }
+  if(gameReplayRequested && ok) return true;
   if(!ok || interrupted) {
     if(!ok && !error.length()) error="Local game voice missing or invalid.";
     speechNotice=error;
@@ -1422,6 +1435,7 @@ void startReflexGame() {
   if (display.screen() != UiScreen::GameMenu && display.screen() != UiScreen::GameSummary) return;
   stopVoiceSession();
   gameExitRequested=false;
+  gameReplayRequested=false;
   busy=true;
   String error;
   const bool ok=ensureGameVoices(error);
@@ -1433,9 +1447,9 @@ void startReflexGame() {
     noteInteraction();
     return;
   }
-  for(uint8_t i=0;i<3;++i) gameVoiceCursor[i]=static_cast<uint8_t>(esp_random()%2U);
-  display.showGameFeedback(GameVoiceCache::line(playfulEnglish(),6), 0, QuickTouchGame::kRounds, 0, true);
-  if(!playGameVoice(6)) return;
+  const uint8_t intro = gameVoiceRotation.next(playfulEnglish(), GameVoiceCue::Intro, esp_random());
+  display.showGameFeedback(GameVoiceCache::line(playfulEnglish(),intro), 0, QuickTouchGame::kRounds, 0, true);
+  if(!playGameVoice(intro)) return;
   // Only begin target timing once speech has ended.
   reflexGame.begin(millis());
   noteInteraction();
@@ -1447,9 +1461,9 @@ void finishGameRound(GameFeedback feedback) {
   if (reflexGame.due(now)) feedback = GameFeedback::Miss;
   const bool hit = feedback == GameFeedback::Hit;
   if (!reflexGame.resolve(hit, now)) return;
-  const uint8_t category = static_cast<uint8_t>(feedback);
-  const uint8_t slot=category*2U+gameVoiceCursor[category];
-  gameVoiceCursor[category]^=1U;
+  const GameVoiceCue cue = feedback == GameFeedback::Hit ? GameVoiceCue::Hit :
+      feedback == GameFeedback::Trap ? GameVoiceCue::Trap : GameVoiceCue::Miss;
+  const uint8_t slot = gameVoiceRotation.next(playfulEnglish(), cue, esp_random());
   const String reaction=GameVoiceCache::line(playfulEnglish(),slot);
   display.showGameFeedback(reaction, reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, hit);
   if(!playGameVoice(slot)) return;
@@ -1465,10 +1479,16 @@ void updateReflexGame() {
     display.showGameRound(reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, reflexGame.target, reflexGame.trap);
     reflexGame.armTarget(millis());
   } else {
-    const uint8_t slot=reflexGame.score>=QuickTouchGame::kRounds-1U ? 9 :
-        reflexGame.score>=QuickTouchGame::kRounds/2U ? 8 : 7;
+    const GameVoiceCue cue = reflexGame.score>=QuickTouchGame::kRounds-1U ? GameVoiceCue::High :
+        reflexGame.score>=QuickTouchGame::kRounds/2U ? GameVoiceCue::Medium : GameVoiceCue::Low;
+    const uint8_t slot = gameVoiceRotation.next(playfulEnglish(), cue, esp_random());
     display.showGameSummary(reflexGame.score, QuickTouchGame::kRounds, GameVoiceCache::line(playfulEnglish(),slot));
     if(!playGameVoice(slot)) return;
+    if (gameReplayRequested) {
+      gameReplayRequested = false;
+      startReflexGame();
+      return;
+    }
   }
   noteInteraction();
 }

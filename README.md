@@ -2,7 +2,7 @@
 
 **Vivi (Local Vision)** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a very personal local desk assistant. Talk, play, give real voice commands or confirm a camera frame for AI analysis. Vivi is an ESP32 device with a voice and personality, not a person.
 
-Current release: **v0.9.1**
+Current release: **v0.9.2**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -80,9 +80,9 @@ The numeric result stays in RAM until replaced or rebooted; it does not depend o
 
 ### Quick Touch: spoken reactions on the device
 
-Open **Voice > Play > Start game** or ask Vivi to play. When Speech is on, the first game automatically prepares ten short English voice clips with the selected voice: two per hit, miss and trap, one introduction and three final reactions. This one-time preparation may take a while, especially with VoiceDesign. **Prepare voices** can also fill the cache ahead of play. A canceled or failed preparation keeps valid clips and the next attempt fills the missing ones. The game starts only when the required audio is ready; there is no fallback to beeps. Turn Speech off if you want to play silently.
+Open **Voice > Play > Start game** or ask Vivi to play. When Speech is on, the first game automatically prepares 28 short English voice clips with the selected voice: eight hits, six misses, six traps, two introductions and two endings for each of three score tiers. Independent shuffled pools avoid repeats until exhausted, even across consecutive games. At the end Vivi asks whether to play again or rest. This one-time preparation may take a while, especially with VoiceDesign. **Prepare voices** can also fill the cache ahead of play. A canceled or failed preparation keeps valid clips and the next attempt fills the missing ones. The game starts only when the required audio is ready; there is no fallback to beeps. Turn Speech off if you want to play silently.
 
-The clips are saved in the board's existing `storage` SPIFFS partition, with no change to the partition table, up to 2.5 MiB per English profile. They survive reboot and a normal firmware update without flash erase. The game reads one clip at a time into PSRAM and makes no speech requests during rounds. Changing the selected game voice, model or voice description invalidates the corresponding cache. If storage cannot safely mount or write, a bounded RAM fallback works until restart; the camera never formats a nonblank unknown partition. Full flash erase removes the cache. Speech recognition and new free-form responses still require the local backend.
+The clips are saved in the board's existing `storage` SPIFFS partition, with no change to the partition table, up to 2.875 MiB of WAV data per English profile (5.75 MiB for both). Version 0.9.2 regenerates the old clips once to apply the new lines and voice style; no flash erase is required. They survive reboot and a normal firmware update without flash erase. The game reads one clip at a time into PSRAM and makes no speech requests during rounds. Changing the selected game voice, model or voice description invalidates the corresponding cache. If storage cannot safely mount or write, a bounded RAM fallback works until restart; the camera never formats a nonblank unknown partition. Full flash erase removes the cache. Speech recognition and new free-form responses still require the local backend.
 
 ### Time, weather and invitations
 
