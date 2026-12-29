@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- always use Vivi as the first-person local device identity, including neutral and Polish profiles, and answer identity and capability questions locally;
+- expand explicit game-command recognition and launch Quick Touch directly on a spoken request or accepted invitation;
+- automatically prepare ten validated speech clips when needed, persist them in the existing storage partition, reuse them offline, and remove game-tone fallbacks; oversized clips are compacted to bounded PCM WAVs, without changing ordinary playback;
+- use hardware RNG for bounded random integers and remember the real result for basic integer arithmetic, independently of model chat history;
+- simplify the website around real voice commands, retaining all original photos, project links, documentation and the existing Cloudflare build/installer.
+
 ## 0.9.0
 
 - dedicated rotating jokes, real local clock and optional HTTPS Open-Meteo current weather with original playful comments;

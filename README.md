@@ -1,8 +1,8 @@
 # Elecrow Local AI Camera Assistant
 
-**Local Vision** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a touchscreen AI camera and voice assistant. Ask an ordinary question, speak to the assistant, or confirm a camera frame and ask what the camera can see.
+**Vivi (Local Vision)** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a very personal local desk assistant. Talk, play, give real voice commands or confirm a camera frame for AI analysis. Vivi is an ESP32 device with a voice and personality, not a person.
 
-Current release: **v0.9.0**
+Current release: **v0.9.1**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -50,13 +50,45 @@ This repository contains only the device firmware, its temporary setup portal, t
 - Saved chat and vision model favorites, selectable on the touchscreen
 - Separate offline speaker-tone and LocalAI voice tests
 - display text before synthesizing speech, with bounded LocalAI chat retries and separate chat, vision and voice status
-- touch controls for screen brightness, volume, white camera light and RGB light
+- actual voice commands and touch controls for screen brightness, volume, white camera light, RGB light and standby
+- English Quick Touch game with persistent local spoken feedback, and a local random-number and integer-maths tool
 - English and Polish assistant modes
 - direct connection to an official LocalAI container
 - optional connection to another OpenAI-compatible local service
 - optional compatibility with the earlier signed Local Vision gateway
 - temporary configuration AP that is off during normal operation
 - browser firmware update that preserves saved configuration
+
+## Talk to Vivi
+
+Try the following commands. The device handles supported actions directly instead of relying on the language model to guess or claim an action happened.
+
+| Say | What happens |
+| --- | --- |
+| “Who are you?” / “What can you do?” | First-person introduction and real capabilities |
+| “Let's play a game” / “Can you play a game with me?” | Starts Quick Touch, preparing missing game voices first if needed |
+| “Pick a random number” | Picks an integer from 1 to 100 locally |
+| “Pick a number between 1 and 10” | Picks within the inclusive requested range |
+| “Add three to it” / “Multiply it by two” | Updates the actual saved result (whole-number arithmetic, ±1,000,000) |
+| “Tell me a joke” | Selects a rotating local joke |
+| “What time is it?” / “What's the weather?” | Reads real local time and optional configured current weather |
+| “Turn on the white light” / “Set RGB to purple” | Changes the physical lights |
+| “Set volume to 50 percent” / “Set brightness to 60 percent” | Changes actual settings |
+| “What can you see?” | Opens frame confirmation before image analysis |
+
+The numeric result stays in RAM until replaced or rebooted; it does not depend on the chat history. Supported operations include adding, subtracting, multiplying and exact integer division. Complex expressions and arbitrary actions are not executed. Other questions use LocalAI. English and Polish support the local identity, number and supported command routes; game speech is English.
+
+### Quick Touch: spoken reactions on the device
+
+Open **Voice > Play > Start game** or ask Vivi to play. When Speech is on, the first game automatically prepares ten short English voice clips with the selected voice: two per hit, miss and trap, one introduction and three final reactions. This one-time preparation may take a while, especially with VoiceDesign. **Prepare voices** can also fill the cache ahead of play. A canceled or failed preparation keeps valid clips and the next attempt fills the missing ones. The game starts only when the required audio is ready; there is no fallback to beeps. Turn Speech off if you want to play silently.
+
+The clips are saved in the board's existing `storage` SPIFFS partition, with no change to the partition table, up to 2.5 MiB per English profile. They survive reboot and a normal firmware update without flash erase. The game reads one clip at a time into PSRAM and makes no speech requests during rounds. Changing the selected game voice, model or voice description invalidates the corresponding cache. If storage cannot safely mount or write, a bounded RAM fallback works until restart; the camera never formats a nonblank unknown partition. Full flash erase removes the cache. Speech recognition and new free-form responses still require the local backend.
+
+### Time, weather and invitations
+
+Time uses the configured local server HTTP Date or optional NTP, with Poland CET/CEST by default. Weather is opt-in in Setup AP: enter a label, latitude and longitude for your location. Only current modeled conditions from [Open-Meteo](https://open-meteo.com/) are supported, not forecasts or arbitrary locations. Internet and a valid clock are required for verified HTTPS; otherwise Vivi reports the failure. No question, image or audio is sent to Open-Meteo. Its public free API is for non-commercial use; see its terms.
+
+In English Playful mode, occasional Yes/No cards offer another topic, a joke or a game. The microphone stays closed during the choice. After silence Vivi offers at most two invitations (15 seconds each after the prompt); No or Stop ends the session. Disable conversation offers in Setup AP to skip them. Read the [device interface guide](docs/DEVICE_INTERFACE.md) for all commands and setup details.
 
 ## Supported hardware
 
@@ -419,11 +451,3 @@ More from the same workbench:
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-### Vivi interactions: time, weather and Quick Touch
-
-Ask “What time is it?”, “Tell me a joke”, “What’s the weather?” or “Let’s play a game”. Time uses the configured local server HTTP Date or optional NTP, with Poland CET/CEST by default. Weather is opt-in in Setup AP: enter a label, latitude and longitude for your location. Only current modeled conditions from [Open-Meteo](https://open-meteo.com/) are supported, not forecasts or arbitrary locations. Internet and a valid clock are required for verified HTTPS; otherwise Vivi reports the failure. No question, image or audio is sent to Open-Meteo. Its public free API is for non-commercial use; see its terms.
-
-In English Playful mode, occasional Yes/No cards offer another topic, a joke or a game. The microphone stays closed during the choice. After silence Vivi offers at most two invitations (15 seconds each after the prompt); No or Stop ends the session. Disable conversation offers in Setup AP to skip them.
-
-Open **Voice > Play** or accept a game invitation. Quick Touch has eight timed rounds: tap green, avoid red. Instant play uses local text and short sound cues, without any AI or network request during a round. Optional **Prepare voice clips** synthesizes up to six short reactions before play, then reuses them from RAM. Preparation can take time; clips are discarded when leaving the game. This preserves the existing TTS voice and avoids bundling audio.

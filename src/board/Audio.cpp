@@ -46,15 +46,16 @@ void writeLe32(uint8_t* output, const uint32_t value) {
   output[3] = static_cast<uint8_t>((value >> 24U) & 0xFFU);
 }
 
-void writePcm16WavHeader(uint8_t* output, const uint32_t pcmBytes) {
+void writePcm16WavHeader(uint8_t* output, const uint32_t pcmBytes,
+                         const uint32_t sampleRate = app_config::AUDIO_SAMPLE_RATE) {
   std::memcpy(output, "RIFF", 4);
   writeLe32(output + 4, 36U + pcmBytes);
   std::memcpy(output + 8, "WAVEfmt ", 8);
   writeLe32(output + 16, 16);
   writeLe16(output + 20, 1);
   writeLe16(output + 22, 1);
-  writeLe32(output + 24, app_config::AUDIO_SAMPLE_RATE);
-  writeLe32(output + 28, app_config::AUDIO_SAMPLE_RATE * 2U);
+  writeLe32(output + 24, sampleRate);
+  writeLe32(output + 28, sampleRate * 2U);
   writeLe16(output + 32, 2);
   writeLe16(output + 34, 16);
   std::memcpy(output + 36, "data", 4);
@@ -549,23 +550,48 @@ bool Audio::playTestTone(String& error) {
   return playWav(wav.data(), wav.size(), error);
 }
 
-bool Audio::playGameCue(bool success, String& error, AudioCancelCallback cancelCallback,
-                        void* context, bool& interrupted) {
-  constexpr size_t frames = app_config::AUDIO_SAMPLE_RATE * 110U / 1000U;
-  OwnedBuffer wav;
-  auto* bytes = static_cast<uint8_t*>(heap_caps_malloc(kWavHeaderBytes + frames * 2U,
-      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!bytes) bytes = static_cast<uint8_t*>(std::malloc(kWavHeaderBytes + frames * 2U));
-  if (!bytes) { error = "Not enough memory for game cue."; return false; }
-  wav.reset(bytes, kWavHeaderBytes + frames * 2U);
-  writePcm16WavHeader(bytes, frames * 2U);
-  const float frequency = success ? 880.0F : 330.0F;
-  for (size_t i = 0; i < frames; ++i) {
-    const float fade = std::min(1.0F, std::min(i / 150.0F, (frames - 1U - i) / 150.0F));
-    const int16_t sample = static_cast<int16_t>(7000.0F * fade * sinf(6.2831853F * frequency * i / app_config::AUDIO_SAMPLE_RATE));
-    writeLe16(bytes + kWavHeaderBytes + i * 2U, static_cast<uint16_t>(sample));
+bool Audio::validWav(const uint8_t* wav, size_t size) {
+  return size <= app_config::MAX_WAV_DOWNLOAD_BYTES && isSafePcmWav(wav, size);
+}
+
+bool Audio::fitCachedSpeech(OwnedBuffer& wav, size_t maximum, String& error) {
+  WavPcmInfo pcm;
+  if (!isSafePcmWav(wav.data(), wav.size(), &pcm) || maximum <= kWavHeaderBytes) {
+    error = "Invalid game speech WAV."; return false;
   }
-  return playWavInterruptible(wav.data(), wav.size(), error, cancelCallback, context, interrupted);
+  if (wav.size() <= maximum) return true;
+  // Stereo/float/high-rate backends can produce a large WAV even for a short
+  // phrase. Preserve time and pitch, using mono PCM16 at up to 24 kHz. Only
+  // the game cache is compacted; normal conversational audio is unchanged.
+  const size_t frames = pcm.dataSize / pcm.blockAlign;
+  uint32_t rate = std::min<uint32_t>(pcm.sampleRate, 24000U);
+  size_t count = static_cast<size_t>(static_cast<uint64_t>(frames) * rate / pcm.sampleRate);
+  if (count > (maximum-kWavHeaderBytes)/2U && rate > 16000U) {
+    rate = 16000U;
+    count = static_cast<size_t>(static_cast<uint64_t>(frames) * rate / pcm.sampleRate);
+  }
+  if (!count || count > (maximum-kWavHeaderBytes)/2U) {
+    error = "Game voice clip is too long; try a faster voice."; return false;
+  }
+  const size_t bytes = kWavHeaderBytes + count*2U;
+  auto* output = static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!output) { error = "Not enough PSRAM to compact game speech."; return false; }
+  writePcm16WavHeader(output, static_cast<uint32_t>(count*2U), rate);
+  const auto mono = [&](size_t frame) -> int32_t {
+    const uint8_t* p = wav.data() + pcm.dataOffset + frame * pcm.blockAlign;
+    const int32_t left=sampleAsPcm16(p,pcm);
+    return pcm.channels==1 ? left : (left+sampleAsPcm16(p+pcm.bits/8U,pcm))/2;
+  };
+  for (size_t i=0;i<count;++i) {
+    const uint64_t position=static_cast<uint64_t>(i)*pcm.sampleRate;
+    const size_t first=static_cast<size_t>(position/rate);
+    const size_t next=std::min(first+1U,frames-1U);
+    const int32_t frac=static_cast<int32_t>(position%rate);
+    const int32_t value=(mono(first)*static_cast<int32_t>(rate-frac)+mono(next)*frac)/static_cast<int32_t>(rate);
+    writeLe16(output+kWavHeaderBytes+i*2U, static_cast<uint16_t>(static_cast<int16_t>(value)));
+  }
+  wav.reset(output,bytes);
+  return true;
 }
 
 bool Audio::playWav(uint8_t* wav, const size_t size, String& error) {

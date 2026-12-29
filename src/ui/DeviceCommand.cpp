@@ -362,14 +362,14 @@ String selectLine(const uint32_t variant) {
   return selectRotatingLine(Lines, variant, history);
 }
 static constexpr const char* kBoot[] = {
-    "Hi, I'm Vivi, your tiny local assistant. Small camera, big attitude.",
+    "Hi, I'm Vivi, your very personal local assistant. Small camera, big attitude.",
     "Well, hello! I'm Vivi. Ready to help, and equipped with entirely unnecessary confidence.",
-    "Vivi reporting for duty. I bring the brains; you bring the good lighting.",
+    "I'm Vivi, reporting for duty. I bring the brains; you bring the good lighting.",
     "Hi, I'm Vivi. A little camera with a suspicious amount of personality.",
     "Good to see you. I'm Vivi. The clever one on this desk, allegedly.",
     "Hello, handsome. I'm Vivi, your local assistant. Try to keep up.",
     "I'm Vivi. No cloud, no drama. Well, maybe a tiny bit of drama.",
-    "Vivi online. Great looks, sharp focus, absolutely no modesty.",
+    "I'm Vivi, online. Sharp focus, absolutely no modesty.",
     "Hello! Vivi here. Fully charged with sarcasm and ready for questions.",
     "I'm Vivi, the camera with opinions. Let's make today interesting.",
     "Well, hello, handsome. Vivi here. Try not to look too impressed.",
@@ -481,7 +481,7 @@ static constexpr const char* kProfile[] = {
     "Playful mode. Oh, you're asking for trouble now.",
     "Well, well. You picked the fun one. Excellent judgment.",
     "Sarcasm enabled. Don't worry, the warranty survives.",
-    "Vivi is back. Let's make these little circuits earn their keep.",
+    "I'm back. Let's make these little circuits earn their keep.",
     "Personality unlocked. Your taste is improving.",
     "The fun setting. I was wondering when you'd notice it.",
     "Extra attitude installed. No reboot required.",
@@ -517,7 +517,7 @@ static constexpr const char* kIdentity[] = {
     "I'm Vivi. A local camera, a questionable amount of sass, and zero monthly fees.",
     "Vivi. Your tiny desk assistant. I have sharp focus and sharper opinions.",
     "I'm Vivi, a gadget with a camera, a voice and an excellent sense of timing. Usually.",
-    "Local Vision, but call me Vivi. All the glamour of a camera, none of the celebrity fees.",
+    "I'm Vivi, your very personal desk assistant. All the glamour, none of the celebrity fees.",
     "Vivi. Mostly electronics. The attitude is a bonus feature.",
     "I'm Vivi. A very small assistant with very large expectations.",
     "Vivi. Your charming little local assistant, with a lens and a perfectly unreasonable ego.",
@@ -642,8 +642,8 @@ static constexpr const char* kNeutralJoke[] = {
     "Próbowałam opowiedzieć żart o opóźnieniu. Puenta dotarła jutro.",
 };
 static constexpr const char* kNeutralBoot[] = {
-    "Cześć. Jestem Local Vision, lokalna asystentka.",
-    "Local Vision jest gotowa. Dotknij ekranu, gdy potrzebujesz pomocy.",
+    "Cześć. Jestem Vivi, twoją lokalną asystentką.",
+    "Jestem Vivi. Dotknij ekranu, gdy potrzebujesz pomocy.",
     "Witaj. Jestem twoją lokalną asystentką z kamerą. Jestem gotowa.",
 };
 static constexpr const char* kNeutralGreeting[] = {
@@ -662,9 +662,9 @@ static constexpr const char* kNeutralThanks[] = {
     "Chętnie pomogę ponownie.",
 };
 static constexpr const char* kNeutralIdentity[] = {
-    "Jestem Local Vision, lokalną asystentką na ESP32.",
+    "Jestem Vivi, twoją osobistą asystentką na ESP32.",
     "Jestem lokalną asystentką z kamerą i interfejsem głosowym.",
-    "Możesz nazywać mnie Local Vision. Łączę się z twoim lokalnym serwerem AI.",
+    "Mam na imię Vivi. Łączę się z twoim lokalnym serwerem AI.",
 };
 static constexpr const char* kNeutralMood[] = {
     "Wszystko dobrze, jestem gotowa do pomocy.",
@@ -711,7 +711,7 @@ String bootPersonalityLine(const AssistantLanguage language, const bool playful,
   if (language == AssistantLanguage::Polish)
     return selectRotatingLine(kNeutralBoot, variant, history);
   return playful ? selectRotatingLine(kBoot, variant, history)
-                 : String("Hello. Local Vision is ready.");
+                 : String("Hello. I'm Vivi, your local assistant.");
 }
 
 String personalityLine(const PersonalityEvent event, const AssistantLanguage language,
@@ -719,7 +719,7 @@ String personalityLine(const PersonalityEvent event, const AssistantLanguage lan
   const bool pl = language == AssistantLanguage::Polish;
   if (pl || !playful) {
     switch (event) {
-      case PersonalityEvent::Boot: return pl ? selectLine<kNeutralBoot>(variant) : String("Hello. Local Vision is ready.");
+      case PersonalityEvent::Boot: return pl ? selectLine<kNeutralBoot>(variant) : String("Hello. I'm Vivi, your local assistant.");
       case PersonalityEvent::Greeting: return pl ? selectLine<kNeutralGreeting>(variant) : String("Hello. I'm listening.");
       case PersonalityEvent::Idle: return pl ? selectLine<kNeutralIdle>(variant) : String("Microphone off. Tap Ask again when you need me.");
       case PersonalityEvent::Interrupt: return pl ? selectLine<kNeutralInterrupt>(variant) : String("I'm listening.");
@@ -849,11 +849,22 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
 CompanionIntent companionIntent(const String& transcript, const String& previousAnswer) {
   String v = normalized(transcript);
   v.replace("'", ""); v.replace("’", "");
-  if (v.startsWith("vivi ")) v = v.substring(5);
-  if (v.endsWith(" vivi")) v.remove(v.length() - 5);
-  if (v.startsWith("please ")) v = v.substring(7);
-  if (v.endsWith(" please")) v.remove(v.length() - 7);
-  v.trim();
+  // Allow a short wake-word and politeness wrapper in either order. The
+  // remaining action still has to match the explicit local allow-list.
+  for (uint8_t i=0; i<4; ++i) {
+    if (v.startsWith("hey vivi ")) v = v.substring(9);
+    else if (v.startsWith("hi vivi ")) v = v.substring(8);
+    else if (v.startsWith("vivi ")) v = v.substring(5);
+    else if (v.startsWith("please ")) v = v.substring(7);
+    else if (v.startsWith("prosze ")) v = v.substring(7);
+    else if (v.startsWith("ok ")) v = v.substring(3);
+    else if (v.startsWith("okay ")) v = v.substring(5);
+    else if (v.endsWith(" vivi")) v.remove(v.length()-5);
+    else if (v.endsWith(" please")) v.remove(v.length()-7);
+    else if (v.endsWith(" prosze")) v.remove(v.length()-7);
+    else break;
+    v.trim();
+  }
   const auto matches = [&](const char* const* terms, size_t count) {
     for (size_t i = 0; i < count; ++i) if (v == terms[i]) return true;
     return false;
@@ -878,14 +889,27 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
   static const char* game[] = {"lets play", "let us play", "lets play a game", "let us play a game", "play a game", "play with me", "play together",
       "can we play", "can we play a game", "do you want to play", "do you want to play a game", "wanna play", "wanna play a game", "want to play a game",
       "i want to play", "i want to play a game", "start a game", "start game", "play reflex game", "reflex game", "play tap game", "game",
-      "zagrajmy", "zagrajmy razem", "zagramy", "zagramy razem", "chcesz zagrac", "chce zagrac", "uruchom gre", "zagraj ze mna"};
+      "lets play together", "lets play a game together", "lets play quick touch", "play quick touch", "open quick touch", "start quick touch",
+      "can we play together", "can we play a game together", "can you play a game", "can you play a game with me", "can you play with me",
+      "could you play a game with me", "would you like to play a game with me", "would you play a game with me", "can you start a game",
+      "can you start the game", "could you start the game", "start the game", "open the game", "launch the game", "turn on the game",
+      "can you open the game", "can you open a game", "can you turn on the game", "can you start a reflex game", "can you play game with me", "will you play a game with me", "can we play something", "would you like to play", "play game with me", "start a reflex game", "lets play quick touch together", "play a game with me", "play the game", "i want to play with you", "i want to play a game with you",
+      "lets play the game", "lets play a reflex game", "shall we play", "shall we play a game", "how about a game", "how about playing a game",
+      "zagrajmy", "zagrajmy razem", "zagramy", "zagramy razem", "chcesz zagrac", "chce zagrac", "uruchom gre", "zagraj ze mna",
+      "wlacz gre", "otworz gre", "czy mozemy zagrac", "czy mozemy zagrac razem", "czy mozesz wlaczyc gre", "czy zagramy razem"};
+  static const char* identity[] = {"who are you", "what are you", "who are you really", "what is your name", "whats your name", "tell me about yourself", "introduce yourself", "are you human", "are you a woman", "are you female", "are you a girl", "are you a real person", "are you a robot", "are you vivi", "kim jestes", "jak sie nazywasz", "jak masz na imie", "czym jestes", "przedstaw sie", "czy jestes czlowiekiem"};
+  static const char* capabilities[] = {"what can you do", "what can you do for me", "what else can you do", "what can you actually do", "what are your capabilities", "what are you capable of", "what are your features", "what commands can i use", "what commands do you support", "what voice commands can i use", "what can i ask you", "what can i ask you to do", "how can you help me", "how can you help", "tell me what you can do", "tell me what you can do for me", "can you tell me what you can do", "what games can you play", "what games do you have", "what game can we play", "what can we play", "list your capabilities", "list your features", "what can you control", "co potrafisz", "co umiesz", "co mozesz zrobic", "co mozesz dla mnie zrobic", "jak mozesz mi pomoc", "jakie masz funkcje", "jakie polecenia obslugujesz", "powiedz co potrafisz", "powiedz mi co potrafisz", "w co mozemy zagrac"};
+  if (matches(identity, sizeof(identity)/sizeof(*identity))) return CompanionIntent::Identity;
+  if (matches(capabilities, sizeof(capabilities)/sizeof(*capabilities))) return CompanionIntent::Capabilities;
   // A short affirmative follow-up to a previous joke offer actually tells a
   // joke instead of passing the promise to a model for further explanation.
   static const char* accept[] = {"yes", "yes please", "sure", "of course", "go ahead", "please do", "tell me one", "tell me another one",
       "tak", "tak prosze", "jasne", "poprosze", "opowiedz"};
   const String previous = normalized(previousAnswer);
   if (matches(accept, sizeof(accept)/sizeof(*accept)) &&
-      (containsWord(previous, "joke") || containsWord(previous, "jokes") || containsWord(previous, "zart") || containsWord(previous, "dowcip")))
+      (previous.indexOf("want a joke") >= 0 || previous.indexOf("tell you a joke") >= 0 ||
+       previous.indexOf("shall i tell") >= 0 || previous.indexOf("chcesz zart") >= 0 ||
+       previous.indexOf("opowiedziec zart") >= 0))
     return CompanionIntent::Joke;
   if (matches(joke, sizeof(joke)/sizeof(*joke))) return CompanionIntent::Joke;
   if ((v.startsWith("tell me ") || v.startsWith("can you tell me ") || v.startsWith("could you tell me ") ||
@@ -992,39 +1016,3 @@ String companionLastChanceText(CompanionOffer offer, uint32_t variant) {
   return offer == CompanionOffer::Game ? selectLine<kLastGame>(variant) : selectLine<kLastJoke>(variant);
 }
 
-String gameFeedbackText(GameFeedback feedback, bool playful, uint32_t variant) {
-  if (!playful) {
-    static constexpr const char* kNeutralHit[] = {"Nice reflexes!", "Good timing!", "Well done!"};
-    static constexpr const char* kNeutralMiss[] = {"Missed it. Try again!", "Almost!", "A little faster next time."};
-    static constexpr const char* kNeutralTrap[] = {"Red was off limits.", "Wrong target.", "Remember to tap green."};
-    if (feedback == GameFeedback::Hit) return selectLine<kNeutralHit>(variant);
-    if (feedback == GameFeedback::Trap) return selectLine<kNeutralTrap>(variant);
-    return selectLine<kNeutralMiss>(variant);
-  }
-  static constexpr const char* kHits[] = {
-      "Ooh, quick hands!", "Well, hello, speedy.", "Nice touch, darling.", "You caught me!", "That's the spot!",
-      "Oh, I like that timing.", "Fast and focused. Impressive.", "Look at those reflexes!", "Smooth move, handsome.", "You do know where to touch."};
-  static constexpr const char* kMisses[] = {
-      "Too slow, darling.", "Oh, you almost had me.", "Missed me! Try again.", "A little quicker, handsome.", "All that anticipation, for nothing.",
-      "Timing, sweetheart. Timing.", "You can do better than that.", "What a tease. You missed.", "Gone before you got there.", "A dramatic pause, perhaps?"};
-  static constexpr const char* kTraps[] = {
-      "Oops! Hands off the red.", "Naughty fingers! Not that one.", "Red is off limits, darling.", "Oh, no touching there.", "I said green, handsome.",
-      "A little self-control, please.", "That's the forbidden spot.", "Bold move. Wrong button.", "Rules, sweetheart. Even I have them.", "My red button says no."};
-  switch (feedback) {
-    case GameFeedback::Hit: return selectLine<kHits>(variant);
-    case GameFeedback::Miss: return selectLine<kMisses>(variant);
-    case GameFeedback::Trap: return selectLine<kTraps>(variant);
-    default: return "";
-  }
-}
-
-String gameEndText(uint8_t score, uint8_t rounds, bool playful, uint32_t variant) {
-  String result = String(score) + " out of " + String(rounds) + ". ";
-  if (!playful) return result + "Play again?";
-  static constexpr const char* kGreat[] = {"Well, well. Those hands are impressive. Again?", "Very smooth, handsome. Another round?", "You made that look easy. Care for another?"};
-  static constexpr const char* kAverage[] = {"Not bad, darling. A little practice never hurt. Again?", "You've got potential. Shall we try again?", "Pretty quick, occasionally. Another round?"};
-  static constexpr const char* kSlow[] = {"Oh dear. Let's work on your timing. Again?", "I was practically standing still. Want another go?", "Your confidence is charming. The score needs work. Again?"};
-  if (score >= rounds - 1) return result + selectLine<kGreat>(variant);
-  if (score >= rounds / 2) return result + selectLine<kAverage>(variant);
-  return result + selectLine<kSlow>(variant);
-}

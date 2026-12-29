@@ -82,8 +82,8 @@ p { margin-top: 0; }
   grid-template-columns: minmax(0, 1.02fr) minmax(380px, .98fr);
   gap: 52px;
   align-items: center;
-  min-height: 620px;
-  padding-block: 66px;
+  min-height: 510px;
+  padding-block: 50px;
 }
 .eyebrow { margin: 0 0 12px; color: var(--cyan); font-size: .74rem; font-weight: 900; letter-spacing: .16em; }
 .lead { max-width: 700px; margin-bottom: 25px; color: var(--muted); font-size: 1.1rem; }
@@ -103,7 +103,7 @@ p { margin-top: 0; }
 .hero-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: left center; }
 .hero-photo figcaption { position: absolute; inset: auto 16px 16px; padding: 7px 10px; border: 1px solid rgba(255,255,255,.16); border-radius: 8px; background: rgba(3, 12, 19, .8); color: var(--text); font-size: .78rem; font-weight: 750; backdrop-filter: blur(10px); }
 
-.section { padding-block: 86px; }
+.section { padding-block: 64px; }
 .section-heading { max-width: var(--reading); margin-bottom: 38px; }
 .compact-heading { margin-bottom: 32px; }
 .section-heading > p:last-child { color: var(--muted); font-size: 1.02rem; }
@@ -260,7 +260,7 @@ details[open] summary { border-bottom: 1px solid var(--line); background: rgba(1
   .topbar-inner { width: 100%; min-height: auto; padding: 12px; grid-template-columns: 1fr; gap: 10px; }
   .brand { justify-self: start; }
   .topbar nav { width: 100%; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
-  .topbar nav a:nth-child(2), .topbar nav a:nth-child(5) { display: none; }
+  .topbar nav a:nth-child(5) { display: none; }
   .topbar nav::-webkit-scrollbar { display: none; }
   .topbar nav a { padding: 5px 0; }
   .hero-facts { grid-template-columns: 1fr; }
@@ -300,3 +300,18 @@ details[open] summary { border-bottom: 1px solid var(--line); background: rgba(1
 /* Keep long model IDs and shell commands inside responsive cards. */
 .backend-step > * { min-width: 0; }
 .backend-step .step-number { justify-self: start; }
+
+/* Voice commands are the primary feature section; advanced details stay folded. */
+.command-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; }
+.command-card { min-width:0; display:flex; flex-direction:column; gap:9px; padding:22px; background:var(--surface); border:1px solid var(--line); border-radius:17px; }
+.command-card > span { color:var(--cyan); font-size:.72rem; font-weight:850; letter-spacing:.09em; }
+.command-card h3 { margin:0; font-size:1.2rem; }
+.command-card .say { background:var(--bg-deep); border-left:3px solid var(--cyan); padding:12px 13px; border-radius:7px; color:var(--text); font-weight:700; line-height:1.65; overflow-wrap:anywhere; }
+.command-card p { color:var(--muted); margin:0; font-size:.94rem; }
+.companion-note { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; margin:15px 0; }
+.companion-note > div { background:var(--surface); border:1px solid var(--line); border-radius:15px; padding:22px; }
+.companion-note h3 { font-size:1.1rem; margin-bottom:8px; }
+.companion-note p { color:var(--muted); margin:0; font-size:.94rem; }
+.interaction-details { margin-top:15px; }
+@media (max-width:900px) { .command-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:560px) { .command-grid,.companion-note { grid-template-columns:minmax(0,1fr); } .command-card,.companion-note > div { padding:18px; } }

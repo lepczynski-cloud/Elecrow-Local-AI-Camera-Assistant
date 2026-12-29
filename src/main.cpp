@@ -13,6 +13,7 @@
 #include "app_config.h"
 #include "board_pins.h"
 #include "board/Audio.h"
+#include "board/GameVoiceCache.h"
 #include "board/BoardPower.h"
 #include "board/Camera.h"
 #include "board/Display.h"
@@ -24,6 +25,7 @@
 #include "net/LocalFacts.h"
 #include "ui/DeviceCommand.h"
 #include "ui/QuickTouchGame.h"
+#include "ui/NumberCommands.h"
 
 // Camera, TLS, JSON, audio and the touch UI are serialized in loopTask. The
 // larger stack avoids the stack-corruption risk observed in early camera builds.
@@ -58,12 +60,11 @@ uint8_t idleNudges = 0;
 constexpr uint32_t kChoiceTimeoutMs = 15000U;
 
 QuickTouchGame reflexGame;
-struct GameVoiceClip { OwnedBuffer wav; String line; };
-GameVoiceClip gameVoices[6]; // two per Hit/Miss/Trap, RAM only
+GameVoiceCache gameVoiceCache;
 uint8_t gameVoiceCursor[3] = {0, 0, 0};
 bool gameExitRequested = false;
-constexpr size_t kGameClipMaxBytes = 256U * 1024U;
-constexpr size_t kGameCacheHeadroom = 3U * 1024U * 1024U;
+// Last locally chosen/calculated integer, independent of LLM history.
+number_commands::Memory numberMemory;
 
 bool settingsReady = false;
 bool clientReady = false;
@@ -271,7 +272,6 @@ bool isGameScreen() {
 
 void clearGameState() {
   reflexGame.reset();
-  for (auto& clip : gameVoices) { clip.wav.reset(); clip.line = ""; }
   gameVoiceCursor[0] = gameVoiceCursor[1] = gameVoiceCursor[2] = 0;
   gameExitRequested = false;
 }
@@ -736,6 +736,7 @@ void scheduleNextVoiceListen(const uint32_t delayMs =
 bool maybeOfferChoice();
 void offerChoice(CompanionOffer offer, bool idle);
 void openGame();
+void startReflexGame();
 void finishIdleVoiceSession();
 void completeVoiceTurn(const bool interrupted, const bool speechOk) {
   // A tap/BOOT while talking is a request to take the conversational turn.
@@ -894,10 +895,10 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
                            : detailed ? app_config::VOICE_DETAIL_PROMPT : app_config::VOICE_PROMPT;
+  prompt += app_config::VIVI_IDENTITY_PROMPT;
   if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
-  if (voiceTextTurn) prompt += " Give the requested answer now. Do not promise to tell a joke later, "
-      "offer an action, or invent an interactive game or confirmation. The device controls its own invitations.";
-  if (polishLanguage()) prompt += " Odpowiadaj naturalnie i neutralnie, bez flirtu. Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
+  if (voiceTextTurn) prompt += " Answer now. Do not offer future actions or invent confirmations.";
+  if (polishLanguage()) prompt += " Odpowiadaj po polsku, neutralnie, w pierwszej osobie jako Vivi.";
   AssistantResponse response;
   String error;
   const uint32_t started = millis();
@@ -1132,6 +1133,24 @@ void finishIdleVoiceSession() {
 String companionLocalAnswer(CompanionIntent intent) {
   const DeviceSettings& settings = settingsStore.current();
   switch (intent) {
+    case CompanionIntent::Identity:
+      if (polishLanguage()) return "Jestem Vivi, twoją osobistą asystentką na ESP32. Mam głos i kamerę, ale nie jestem człowiekiem.";
+      if (playfulEnglish()) {
+        switch (esp_random()%3U) {
+          case 0: return "I'm Vivi, your very personal desk assistant. All circuits, no human body, and a rather delightful attitude.";
+          case 1: return "I'm Vivi, your little local assistant. A camera, a voice and more personality than strictly necessary.";
+          default: return "I'm Vivi, your very personal assistant. I run on electronics, darling, not coffee.";
+        }
+      }
+      return "I'm Vivi, your local ESP32 desk assistant, with a camera and a voice. I'm not a human.";
+    case CompanionIntent::Capabilities: {
+      if (polishLanguage()) return String("Jestem Vivi. Mogę rozmawiać, analizować zdjęcia, opowiadać żarty, podawać godzinę, losować liczby, liczyć, uruchomić grę oraz sterować światłem, jasnością i głośnością. ") +
+          (settings.weatherEnabled ? "Sprawdzam także aktualną pogodę." : "Pogodę możesz włączyć w ustawieniach.");
+      String text = "I can chat, look at confirmed pictures, tell jokes, check the time, play Quick Touch, pick numbers, do basic maths, and control my lights, brightness, volume and standby.";
+      text += settings.weatherEnabled ? " I can check the weather too." : " Enable weather in setup for current conditions.";
+      if (playfulEnglish()) text += " Quite a catch, aren't I?";
+      return text;
+    }
     case CompanionIntent::Joke:
       return companionJoke(settings.assistantLanguage, playfulEnglish(), esp_random());
     case CompanionIntent::Clock:
@@ -1222,7 +1241,7 @@ void handleCompanionChoice(bool accepted, bool expired = false) {
   }
   idleNudges = 0;
   turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
-  if (offer == CompanionOffer::Game) { openGame(); return; }
+  if (offer == CompanionOffer::Game) { openGame(); startReflexGame(); return; }
   restoreConversationForChoice();
   if (offer == CompanionOffer::KeepTalking) {
     busy = false;
@@ -1266,14 +1285,33 @@ void handleNoSpeech() {
   finishIdleVoiceSession();
 }
 
-uint8_t cachedGameClips() {
-  uint8_t count = 0;
-  for (const auto& clip : gameVoices) if (clip.wav) ++count;
-  return count;
+bool gameSpeechEnabled() {
+  return spokenRepliesEnabled() && controls.volume > 0;
+}
+
+void selectGameVoiceCache() {
+  const auto& settings = settingsStore.current();
+  const bool playful = playfulEnglish();
+  // Invalidate only on changes that affect generated game audio. No IP,
+  // password or key is written to the cache. Include the exact original lines.
+  uint64_t key=14695981039346656037ULL;
+  key=GameVoiceCache::fingerprint(key, "vivi-game-audio-v1");
+  key=GameVoiceCache::fingerprint(key, aiBackendName(settings.backend));
+  key=GameVoiceCache::fingerprint(key, playful ? settings.playfulTtsModel : settings.ttsModel);
+  key=GameVoiceCache::fingerprint(key, playful ? settings.ttsVoice : settings.neutralTtsVoice);
+  if (playful) key=GameVoiceCache::fingerprint(key, settings.playfulVoiceInstructions.length() ?
+      settings.playfulVoiceInstructions : String(app_config::VIVI_VOICE_INSTRUCTIONS));
+  for(uint8_t i=0;i<GameVoiceCache::kCount;++i)
+    key=GameVoiceCache::fingerprint(key, GameVoiceCache::line(playful,i));
+  gameVoiceCache.select(playful,key);
 }
 
 bool canPrepareGameVoices() {
-  return spokenRepliesEnabled() && controls.volume > 0 && clientReady && WiFi.status() == WL_CONNECTED;
+  return gameSpeechEnabled() && clientReady && WiFi.status() == WL_CONNECTED;
+}
+
+void showGameMenu(const String& notice = "") {
+  display.showGameMenu(gameVoiceCache.count(), canPrepareGameVoices(), notice);
 }
 
 void openGame() {
@@ -1283,7 +1321,8 @@ void openGame() {
   previewEnabled = false;
   remarkPending = false;
   busy = false;
-  display.showGameMenu(0, canPrepareGameVoices());
+  selectGameVoiceCache();
+  showGameMenu(!gameSpeechEnabled() ? String("Speech muted. Silent play.") : String());
   noteInteraction();
 }
 
@@ -1294,48 +1333,56 @@ void exitGame() {
   noteInteraction();
 }
 
-void prepareGameVoices() {
-  if (display.screen() != UiScreen::GameMenu) return;
-  if (!canPrepareGameVoices()) {
-    display.showGameMenu(cachedGameClips(), false, "Speech off or local API unavailable.");
-    return;
-  }
-  clearGameState();
-  busy = true;
-  const bool playful = playfulEnglish();
-  // The game is English even in Polish mode, and uses the neutral English
-  // model for that case. Restore the real selection at the end of preparation.
+bool ensureGameVoices(String& error) {
+  if (!gameSpeechEnabled()) return true;
+  selectGameVoiceCache();
+  // Validate complete WAVs before the timer starts. Missing/corrupt clips are
+  // synthesized once, then saved locally. No network request during a game.
+  const bool playful=playfulEnglish();
   localAi.applyVoiceProfile(playful);
-  for (uint8_t i = 0; i < 6; ++i) {
-    if (ESP.getFreePsram() < kGameCacheHeadroom) break;
-    display.showBusy("VOICE CACHE", "Preparing clip " + String(i + 1U) + "/6. Tap to stop after the request.");
-    if (userCancelCallback(nullptr)) break;
-    const GameFeedback outcome = static_cast<GameFeedback>(i / 2U);
-    const String line = gameFeedbackText(outcome, playful, esp_random());
-    String id, error;
+  bool ok=true;
+  for (uint8_t i=0;i<GameVoiceCache::kCount;++i) {
     OwnedBuffer clip;
-    if (!localAi.synthesize(line, "en", false, id, error, 30000U) ||
-        !localAi.downloadAudio(id, clip, error)) {
-      Serial.println("[game] voice cache stopped: " + error);
-      break;
+    if (gameVoiceCache.load(i,clip)) continue;
+    if (!canPrepareGameVoices()) { error="Connect LocalAI to prepare voices."; ok=false; break; }
+    display.showBusy("VIVI GAME VOICE", "Preparing " + String(i+1U) + "/" + String(GameVoiceCache::kCount) + ". Tap to cancel.",
+                     static_cast<uint8_t>(i*100U/GameVoiceCache::kCount));
+    if (userCancelCallback(nullptr)) { error="Preparation paused. Tap Start to resume."; ok=false; break; }
+    String id;
+    if (!localAi.synthesize(GameVoiceCache::line(playful,i), "en", false, id, error, 60000U) ||
+        !localAi.downloadAudio(id,clip,error) || !gameVoiceCache.store(i,std::move(clip),error)) {
+      Serial.println("[game] voice cache: " + error);
+      ok=false; break;
     }
-    if (clip.size() <= kGameClipMaxBytes && clip.size() > 44U) {
-      gameVoices[i].wav = std::move(clip);
-      gameVoices[i].line = line;
-    }
-    if (userCancelCallback(nullptr)) break;
+    if (userCancelCallback(nullptr)) { error="Preparation paused. Tap Start to resume."; ok=false; break; }
   }
   localAi.applyVoiceProfile(settingsStore.current().playfulPersonality);
-  busy = false;
-  const uint8_t count = cachedGameClips();
-  const String notice = count == 0 ? String("No cached voice. Local game still works.") : String("Ready: ") + String(count) + "/6 voice clips.";
-  display.showGameMenu(count, canPrepareGameVoices(), notice);
+  if (ok) {
+    // Confirm persisted data is readable, not just counted from file names.
+    for (uint8_t i=0;i<GameVoiceCache::kCount;++i) {
+      OwnedBuffer clip;
+      if (!gameVoiceCache.load(i,clip)) { error="Cached speech could not be read."; ok=false; break; }
+    }
+  }
+  return ok;
+}
+
+void prepareGameVoices() {
+  if (display.screen() != UiScreen::GameMenu) return;
+  busy=true;
+  String error;
+  const bool ok=ensureGameVoices(error);
+  busy=false;
+  if (!ok) { speechNotice=error; Serial.println("[game] " + error); }
+  showGameMenu(!gameSpeechEnabled() ? String("Speech muted. Enable Speech first.") :
+      ok ? (gameVoiceCache.persistent() ? String("Voices ready on device.") : String("Voices ready (RAM only).")) :
+      boundedContext(error,95));
   noteInteraction();
 }
 
 bool gameAudioCancelCallback(void*) {
   UiAction action = UiAction::None;
-  if (display.consumeAnyTouch(&action) && (action == UiAction::Back || action == UiAction::BackHome)) {
+  if (display.consumeAnyTouch(&action) && (action == UiAction::Back || action == UiAction::BackHome || action == UiAction::ExitGame)) {
     gameExitRequested = true;
     return true;
   }
@@ -1347,11 +1394,49 @@ bool gameAudioCancelCallback(void*) {
   return false;
 }
 
+bool playGameVoice(uint8_t slot) {
+  if (!gameSpeechEnabled()) return true;
+  OwnedBuffer clip;
+  String error;
+  bool interrupted=false;
+  busy=true;
+  bool ok=gameVoiceCache.load(slot,clip);
+  if(ok) ok=audio.playWavInterruptible(clip.data(),clip.size(),error,gameAudioCancelCallback,nullptr,interrupted);
+  busy=false;
+  if(gameExitRequested) { exitGame(); return false; }
+  if(!ok || interrupted) {
+    if(!ok && !error.length()) error="Local game voice missing or invalid.";
+    speechNotice=error;
+    Serial.println("[game] playback: " + error);
+    // Do not play any beep as a substitute for speech. Re-open the game menu
+    // to retry preparation or explicitly mute speech for a silent game.
+    reflexGame.reset();
+    showGameMenu("Voice failed. Retry Start, or mute Speech.");
+    noteInteraction();
+    return false;
+  }
+  return true;
+}
+
 void startReflexGame() {
   if (display.screen() != UiScreen::GameMenu && display.screen() != UiScreen::GameSummary) return;
   stopVoiceSession();
-  gameExitRequested = false;
-  display.showGameFeedback("Ready, steady...", 0, QuickTouchGame::kRounds, 0, true);
+  gameExitRequested=false;
+  busy=true;
+  String error;
+  const bool ok=ensureGameVoices(error);
+  busy=false;
+  if(!ok) {
+    speechNotice=error;
+    Serial.println("[game] " + error);
+    showGameMenu(boundedContext(error,95));
+    noteInteraction();
+    return;
+  }
+  for(uint8_t i=0;i<3;++i) gameVoiceCursor[i]=static_cast<uint8_t>(esp_random()%2U);
+  display.showGameFeedback(GameVoiceCache::line(playfulEnglish(),6), 0, QuickTouchGame::kRounds, 0, true);
+  if(!playGameVoice(6)) return;
+  // Only begin target timing once speech has ended.
   reflexGame.begin(millis());
   noteInteraction();
 }
@@ -1363,40 +1448,12 @@ void finishGameRound(GameFeedback feedback) {
   const bool hit = feedback == GameFeedback::Hit;
   if (!reflexGame.resolve(hit, now)) return;
   const uint8_t category = static_cast<uint8_t>(feedback);
-  GameVoiceClip* chosen = nullptr;
-  if (spokenRepliesEnabled() && controls.volume > 0) {
-    const uint8_t available = static_cast<uint8_t>(!!gameVoices[category * 2U].wav) +
-        static_cast<uint8_t>(!!gameVoices[category * 2U + 1U].wav);
-    // Two clips alternate; a partially prepared single clip is used only once
-    // before falling back to the larger local text pool rather than repeating it.
-    if (available == 2 || (available == 1 && gameVoiceCursor[category] == 0)) {
-      for (uint8_t n = 0; n < 2; ++n) {
-        const uint8_t slot = (gameVoiceCursor[category] + n) % 2U;
-        auto& candidate = gameVoices[category * 2U + slot];
-        if (candidate.wav) { chosen = &candidate; gameVoiceCursor[category] = slot + 1U; break; }
-      }
-    }
-  }
-  const String reaction = chosen ? chosen->line : gameFeedbackText(feedback, playfulEnglish(), esp_random());
+  const uint8_t slot=category*2U+gameVoiceCursor[category];
+  gameVoiceCursor[category]^=1U;
+  const String reaction=GameVoiceCache::line(playfulEnglish(),slot);
   display.showGameFeedback(reaction, reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, hit);
-  // No network access or model request in a round or feedback interval. The
-  // next deadline is armed only after the local cue/optional RAM clip finishes.
-  if (spokenRepliesEnabled() && controls.volume > 0) {
-    String error;
-    bool interrupted = false;
-    busy = true;
-    if (chosen) {
-      if (!audio.playWavInterruptible(chosen->wav.data(), chosen->wav.size(), error, gameAudioCancelCallback, nullptr, interrupted)) {
-        Serial.println("[game] cached audio failed: " + error);
-        chosen->wav.reset();
-        if (!gameExitRequested) audio.playGameCue(hit, error, gameAudioCancelCallback, nullptr, interrupted);
-      }
-    } else {
-      audio.playGameCue(hit, error, gameAudioCancelCallback, nullptr, interrupted);
-    }
-    busy = false;
-    if (gameExitRequested) { exitGame(); return; }
-  }
+  if(!playGameVoice(slot)) return;
+  // No network access, model request, or beeps during a round.
   reflexGame.armFeedback(millis());
   noteInteraction();
 }
@@ -1408,10 +1465,42 @@ void updateReflexGame() {
     display.showGameRound(reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, reflexGame.target, reflexGame.trap);
     reflexGame.armTarget(millis());
   } else {
-    display.showGameSummary(reflexGame.score, QuickTouchGame::kRounds,
-        gameEndText(reflexGame.score, QuickTouchGame::kRounds, playfulEnglish(), esp_random()));
+    const uint8_t slot=reflexGame.score>=QuickTouchGame::kRounds-1U ? 9 :
+        reflexGame.score>=QuickTouchGame::kRounds/2U ? 8 : 7;
+    display.showGameSummary(reflexGame.score, QuickTouchGame::kRounds, GameVoiceCache::line(playfulEnglish(),slot));
+    if(!playGameVoice(slot)) return;
   }
   noteInteraction();
+}
+
+// Translate a narrowly parsed local integer command to a concise spoken reply.
+bool localNumberAnswer(const String& transcript, String& answer) {
+  String text=transcript;
+  text.replace("ą","a"); text.replace("ć","c"); text.replace("ę","e"); text.replace("ł","l");
+  text.replace("ń","n"); text.replace("ó","o"); text.replace("ś","s"); text.replace("ź","z"); text.replace("ż","z");
+  text.replace("Ą","a"); text.replace("Ć","c"); text.replace("Ę","e"); text.replace("Ł","l");
+  text.replace("Ń","n"); text.replace("Ó","o"); text.replace("Ś","s"); text.replace("Ź","z"); text.replace("Ż","z");
+  text.replace("’","'");
+  using namespace number_commands;
+  const Answer result=handle(std::string(text.c_str()),numberMemory,esp_random);
+  const bool pl=polishLanguage(), playful=playfulEnglish();
+  const String value=String(result.value);
+  switch(result.result) {
+    case Result::NotHandled: return false;
+    case Result::Picked:
+      answer=pl ? "Wylosowałam " + value + "." : "I picked " + value + (playful ? ". Your move, darling." : "."); break;
+    case Result::Calculated:
+      answer=pl ? "Wynik to " + value + "." : "Now it's " + value + (playful ? ". Look at us, doing maths together." : "."); break;
+    case Result::Remembered:
+      answer=pl ? "Moja ostatnia liczba to " + value + "." : "My last number is " + value + "."; break;
+    case Result::NoNumber:
+      answer=pl ? "Najpierw poproś mnie o wylosowanie liczby." : "Ask me to pick a number first."; break;
+    case Result::BadRange:
+      answer=pl ? "Podaj prawidłowy zakres liczb całkowitych." : "Give me a valid integer range, for example between 1 and 100."; break;
+    default:
+      answer=pl ? "Obsługuję wyniki całkowite od minus miliona do miliona, bez dzielenia przez zero." : "I can do whole-number results within a million, but no dividing by zero."; break;
+  }
+  return true;
 }
 
 void listenForOneUtterance() {
@@ -1489,6 +1578,22 @@ void listenForOneUtterance() {
     return;
   }
 
+  // Explicit local tools take precedence over fuzzy hardware matching and
+  // chat. They report the actual outcome, not a model's imagined action.
+  const CompanionIntent intent = companionIntent(transcript, previousConversationAnswer);
+  if (intent != CompanionIntent::None &&
+      (intent == CompanionIntent::Capabilities || intent == CompanionIntent::Identity ||
+       intent == CompanionIntent::Game || !isVisionIntent(transcript))) {
+    if (intent == CompanionIntent::Game) { openGame(); startReflexGame(); }
+    else presentLocalVoiceResult(transcript, companionLocalAnswer(intent));
+    return;
+  }
+  String numericAnswer;
+  if (!isVisionIntent(transcript) && localNumberAnswer(transcript,numericAnswer)) {
+    presentLocalVoiceResult(transcript,numericAnswer);
+    return;
+  }
+
   DeviceCommand command;
   if (parseDeviceCommand(transcript, settingsStore.current().assistantLanguage, command)) {
     bool standbyRequested = false;
@@ -1501,15 +1606,6 @@ void listenForOneUtterance() {
       delay(250);
       enterStandby();
     }
-    return;
-  }
-
-  // A real clock/weather/joke/game request does not go through a language model.
-  // Keep explicit image questions on the existing confirmed vision route.
-  const CompanionIntent intent = companionIntent(transcript, previousConversationAnswer);
-  if (intent != CompanionIntent::None && !isVisionIntent(transcript)) {
-    if (intent == CompanionIntent::Game) offerChoice(CompanionOffer::Game, false);
-    else presentLocalVoiceResult(transcript, companionLocalAnswer(intent));
     return;
   }
 

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07131f">
-  <meta name="description" content="Local AI camera and voice assistant firmware for the Elecrow AI Camera Development Board SAD00006D, with LocalAI Docker setup and browser updates.">
+  <meta name="description" content="Meet Vivi, a local voice assistant and interactive camera for the Elecrow ESP32-S3 AI Camera Development Board. Talk, play and control the device with voice commands.">
   <meta property="og:title" content="Elecrow Local AI Camera Assistant">
-  <meta property="og:description" content="Ask questions by voice, ask what the camera sees, and connect the device to AI models on your local network.">
+  <meta property="og:description" content="Meet Vivi, your very personal local desk assistant. Talk, play, give voice commands and keep your AI models on your own network.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="./assets/device-camera-preview.webp">
   <title>Elecrow Local AI Camera Assistant</title>
@@ -20,11 +20,11 @@
     <div class="topbar-inner">
       <a class="brand" href="#top" aria-label="Local Vision home">
         <span class="brand-mark" aria-hidden="true"></span>
-        <span>LOCAL VISION</span>
+        <span>VIVI · LOCAL VISION</span>
       </a>
       <nav aria-label="Primary navigation">
         <a href="#update">Install</a>
-        <a href="#architecture">How it works</a>
+        <a href="#interface">Voice commands</a>
         <a href="#setup">Setup</a>
         <a href="#localai">LocalAI</a>
         <a href="#hardware">Hardware</a>
@@ -37,18 +37,18 @@
   <main id="top">
     <section class="hero shell">
       <div class="hero-copy">
-        <p class="eyebrow">AI CAMERA + VOICE ASSISTANT</p>
-        <h1>A small camera interface for AI running on your own network.</h1>
-        <p class="lead">The ESP32-S3 handles the touchscreen, camera, microphone and speaker. Chat, vision, transcription and speech models run on a LocalAI server in your LAN.</p>
+        <p class="eyebrow">YOUR LOCAL AI DESK COMPANION</p>
+        <h1>Meet Vivi. Small device, big personality.</h1>
+        <p class="lead">Talk to her, ask what she sees, play a game or give her a voice command. Vivi is your very personal ESP32 assistant, powered by AI on your own network.</p>
         <div class="hero-facts" aria-label="Project highlights">
-          <div><strong>On the device</strong><span>Camera, touch, audio and controls</span></div>
-          <div><strong>On your server</strong><span>AI models exposed through one API</span></div>
-          <div><strong>In your network</strong><span>No public cloud API is required</span></div>
+          <div><strong>Talk &amp; play</strong><span>Voice, humor and touch games</span></div>
+          <div><strong>Real commands</strong><span>Control the device by speaking</span></div>
+          <div><strong>Local-first AI</strong><span>Your own LocalAI server</span></div>
         </div>
         <div class="hero-actions">
           <a class="button primary" href="#update">Install or update</a>
           <a class="button quiet" href="#localai">Set up LocalAI</a>
-          <a class="button quiet" href="#hardware">Check the board</a>
+          <a class="button quiet" href="#interface">Try voice commands</a>
         </div>
         <p class="release-line" id="heroRelease">Checking the latest published firmware...</p>
       </div>
@@ -56,6 +56,31 @@
         <img src="./assets/device-camera-preview.webp" alt="Elecrow Local AI Camera Assistant showing its live camera preview" width="1229" height="922">
         <figcaption>Real hardware running the camera preview</figcaption>
       </figure>
+    </section>
+
+    <section class="section commands-section shell" id="interface">
+      <div class="section-heading compact-heading">
+        <p class="eyebrow">SAY IT. VIVI DOES IT.</p>
+        <h2>More than a chatbot.</h2>
+        <p>Ask a question, or give a real command. Built-in actions run on the camera rather than relying on a chat model to guess what to do.</p>
+      </div>
+      <div class="command-grid">
+        <article class="command-card"><span>01 · CONVERSATION</span><h3>Talk to Vivi</h3><div class="say">“Who are you?”<br>“What can you do?”<br>“Tell me a joke.”</div><p>First-person answers, playful humor and real Yes/No choices.</p></article>
+        <article class="command-card"><span>02 · GAME</span><h3>Quick Touch</h3><div class="say">“Vivi, let's play a game.”</div><p>Catch green, avoid red. Eight timed rounds with spoken reactions from the device. No game beeps.</p></article>
+        <article class="command-card"><span>03 · NUMBERS</span><h3>Pick &amp; calculate</h3><div class="say">“Pick a number between 1 and 10.”<br>“Add three to it.”</div><p>Random integers and basic whole-number maths, with the last result remembered in RAM.</p></article>
+        <article class="command-card"><span>04 · DEVICE CONTROL</span><h3>Make things happen</h3><div class="say">“Turn on the white light.”<br>“Set RGB to purple.”<br>“Set volume to 50 percent.”</div><p>Adjust light, brightness, speaker volume or standby.</p></article>
+        <article class="command-card"><span>05 · LIVE FACTS</span><h3>Time &amp; weather</h3><div class="say">“What time is it?”<br>“What's the weather?”</div><p>Real local time and optional current weather for your configured location.</p></article>
+        <article class="command-card"><span>06 · CAMERA</span><h3>Look and ask</h3><div class="say">“What can you see?”<br>“Tell me more.”</div><p>Confirm the frame before analysis. Continue the conversation with short replies.</p></article>
+      </div>
+      <div class="companion-note">
+        <div><h3>One-time voice preparation</h3><p>With Speech on, the first game prepares missing English voice clips using your selected LocalAI voice. They are saved in the device's existing storage when available. Later games can play them without the server, including after a restart. No live synthesis during rounds. Turn Speech off for a silent game.</p></div>
+        <div><h3>Choose her style</h3><p>Playful Vivi teases and jokes. Neutral English and Polish are also available. Keep your preferred voice or customize VoiceDesign in Setup AP. Speech and automatic remarks can be disabled independently.</p></div>
+      </div>
+      <details class="interaction-details"><summary>Conversation, controls and gestures</summary><div class="details-copy">
+        <p>Replies are short by default, with the last answer visible while listening. Say “Tell me more” for detail. Tap Interrupt to take the turn. The microphone stays closed during playback, Yes/No offers and games. After silence Vivi can offer another activity before ending the conversation.</p>
+        <p>Swipe left or right to switch main pages; swipe up to save and return Home or close Setup AP. Use Settings to select models, voice profiles, language, and test the speaker or LocalAI voice.</p>
+        <p><a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/DEVICE_INTERFACE.md" target="_blank" rel="noopener noreferrer">Complete voice command, menu and gesture guide</a></p>
+      </div></details>
     </section>
 
     <section class="section architecture-section" id="architecture">
@@ -75,7 +100,7 @@
           <article>
             <span class="step-number">02</span>
             <h3>Private LAN API</h3>
-            <p>OpenAI-compatible requests travel only to the server address you configure.</p>
+            <p>AI requests go to your configured server. Optional weather uses a public API.</p>
           </article>
           <span class="flow-arrow" aria-hidden="true">&rarr;</span>
           <article>
@@ -100,7 +125,7 @@
           <article class="update-card recommended">
             <span class="pill">RECOMMENDED</span>
             <h3>Update and keep settings</h3>
-            <p>Writes the matching boot components and application without writing the NVS configuration partition.</p>
+            <p>Updates the boot components and application, keeping NVS and the voice cache when erase is disabled.</p>
             <div class="important">
               <strong>Keep “Erase device” disabled.</strong>
               <span>Wi-Fi, device name, AP name, administrator password, LocalAI address, API key and preferences remain saved.</span>
@@ -223,7 +248,7 @@
         <div class="section-heading compact-heading">
           <p class="eyebrow">LOCAL AI BACKEND</p>
           <h2>Start one official LocalAI stack, install the models, then point the camera at it.</h2>
-          <p>The example below is the shortest supported path. Another compatible local service can be used when it exposes the same API routes.</p>
+          <p>Use the official Docker Compose setup. One server can serve several devices.</p>
         </div>
 
         <div class="backend-steps">
@@ -271,7 +296,7 @@ docker compose up -d</code></pre>
           <div>
             <p class="eyebrow">ENGLISH AND POLISH</p>
             <h3>English is the simplest complete voice setup.</h3>
-            <p>Polish text answers, vision questions and transcription can work with a suitable chat model and <code>whisper-1</code>. Spoken Polish answers use a separate TTS model, such as Piper Gosia. See the repository for installation instructions. English voice settings stay unchanged. Turn off Spoken replies while the other functions continue to work.</p>
+            <p>Use English with Pocket TTS or VoiceDesign. Polish speech needs a separate compatible TTS model, such as Piper Gosia. See the repository for both languages.</p>
           </div>
           <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#english-and-polish" target="_blank" rel="noopener noreferrer">Read the language notes</a>
           <a class="button quiet" href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md#konfiguracja-po-polsku" target="_blank" rel="noopener noreferrer">Instrukcja po polsku</a>
@@ -307,40 +332,6 @@ docker compose up -d</code></pre>
           <a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/LOCALAI_SETUP.md" target="_blank" rel="noopener noreferrer">Complete camera backend guide</a>
         </div>
       </div>
-    </section>
-
-    <section class="section shell" id="interface">
-      <div class="section-heading compact-heading">
-        <p class="eyebrow">TOUCH INTERFACE</p>
-        <h2>Focused screens for conversation, camera and play.</h2>
-        <p>The highlighted icon at the bottom shows the current section. Swipes switch sections or return to Home.</p>
-      </div>
-
-      <div class="interface-grid">
-        <article><span>HOME</span><h3>Status at a glance</h3><p>See Wi-Fi, backend and voice status, then open the function you need.</p></article>
-        <article><span>CAMERA</span><h3>See and ask</h3><p>Preview locally, confirm a frame, then ask what the AI can see.</p></article>
-        <article><span>VOICE</span><h3>Talk to the assistant</h3><p>Spoken replies are on by default and can be disabled. The last answer remains visible while the mic listens. After about 20 seconds of silence the mic switches off. Vivi can offer two touch-confirmed invitations before saying goodbye.</p></article>
-        <article><span>QUICK TOUCH</span><h3>Play with Vivi</h3><p>Eight local reflex rounds. Tap green, avoid red. Immediate text and sound cues, with optional voice clips prepared before play.</p></article>
-        <article><span>INTERACTION</span><h3>Real Yes / No choices</h3><p>Accept a joke, another topic or a game on the touchscreen. The microphone stays off while you decide.</p></article>
-        <article><span>LOCAL TOOLS</span><h3>Time and current weather</h3><p>Local server clock or optional NTP. Enable Open-Meteo weather in Setup AP and set your coordinates. Vivi adds her own playful advice. No invented live facts.</p></article>
-        <article><span>CONTROLS</span><h3>Adjust the device</h3><p>Change brightness, speaker volume, the white light and RGB status light.</p></article>
-        <article><span>SETTINGS</span><h3>Assistant and network</h3><p>Cycle through saved chat and vision models, select a voice profile, change behavior and test the speaker or LocalAI voice separately.</p></article>
-      </div>
-
-      <div class="section-heading compact-heading">
-        <p class="eyebrow">A LITTLE PERSONALITY</p>
-        <h3>English Vivi or Neutral. Polish, neutral.</h3>
-        <p>Try saying <strong>Tell me a joke</strong>, <strong>Roast me</strong> or <strong>How are you?</strong> in English, or <strong>Opowiedz mi żart</strong> in Polish. Selected short phrases use original replies stored on the device, skipping the chat model. Speech recognition and optional speech output still run on LocalAI. Vivi (Playful) pairs the Pocket TTS voice eponine with cheeky comebacks, light flirtation and dry humor. Neutral uses alba with straightforward replies. Each category rotates through its short replies in random order without repetition until exhausted, and startup introductions remember their rotation across restarts. An optional LocalAI VoiceDesign model receives an alluring, lightly husky, smiling original English voice description, editable in Setup AP; Pocket TTS users can also try azelma or cosette without installing another model. Switch profiles in Settings &gt; Assistant &gt; Voice &amp; behavior &gt; Voice &amp; profile. English profiles and the single neutral Polish voice can be configured independently in Setup AP. Neutral English uses chat rather than a second stored reply bank.</p>
-        <p>Enable Auto remarks to hear a short boot introduction and occasional Vivi comments on camera preview, settings and light changes. Very dark preview frames can prompt one local remark per dark episode. No preview frame is sent to AI for this feature. Auto remarks can be disabled independently.</p>
-        <p>Text appears before speech generation. Voice answers are short by default, usually in one WAV for smoother playback. Ask <strong>Tell me more</strong> for detail, <strong>What should we talk about?</strong> for conversation ideas or <strong>Surprise me</strong> for a joke. During an active direct-LocalAI conversation, the device keeps one recent text exchange in RAM for follow-up questions. Very long answers are still read in bounded chunks and may pause between them. Tap Interrupt during a voice answer to take the turn; the mic remains closed until the spoken acknowledgment finishes. Tap Speech on the Voice screen to mute answers without turning off speech recognition. The microphone is not automatically opened at boot. If sound is missing, test the offline speaker tone first, then the selected LocalAI voice on the Voice &amp; profile page.</p>
-      </div>
-      <div class="gesture-strip">
-        <div><strong>Swipe left</strong><span>Next main page</span></div>
-        <div><strong>Swipe right</strong><span>Previous main page</span></div>
-        <div><strong>Swipe up</strong><span>Save and return Home</span></div>
-        <div><strong>Swipe up in Setup AP</strong><span>Close AP immediately</span></div>
-      </div>
-      <p class="center-link"><a href="https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/blob/main/docs/DEVICE_INTERFACE.md" target="_blank" rel="noopener noreferrer">Read the complete menu and gesture guide</a></p>
     </section>
 
     <section class="section gallery-section">

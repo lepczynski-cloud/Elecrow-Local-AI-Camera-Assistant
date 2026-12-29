@@ -276,7 +276,7 @@ void Display::showVoice(const UiServiceState& services, const bool includeCamera
   includeCamera_ = includeCamera;
   conversationActive_ = conversationActive;
   drawBackground();
-  drawHeader("VOICE ASSISTANT",
+  drawHeader("VIVI | VOICE",
              !services.server ? "Check the local API connection"
              : !services.stt ? "STT model missing"
              : !services.ai ? "Chat model missing"
@@ -722,7 +722,7 @@ void Display::showConversation(const String& transcript, const String& answer,
   conversationSpeaking_ = false;
   conversationRepeatLabel_ = repeatLabel;
   drawBackground();
-  drawHeader("LOCAL ASSISTANT", footer, true);
+  drawHeader("VIVI", footer, true);
   int answerY = 50;
   int answerHeight = 165;
   if (transcript.length() > 0) {
@@ -787,11 +787,12 @@ void Display::showGameMenu(uint8_t cachedClips, bool canPrepare, const String& n
   drawIcon(ICON_ERROR, 208, 73, kRed, 1);
   drawWrapped("Tap green before it disappears. Never touch red!", 18, 93, 204, 34, kText, 1, kSurface);
   String status = notice;
-  if (!status.length()) status = cachedClips ? String(String(cachedClips) + "/6 voices ready in RAM") : String("Instant play: local text + sound cues.");
+  if (!status.length()) status = cachedClips == 10 ? String("10/10 voices ready on device") :
+      String(cachedClips) + "/10 voices | Start prepares missing clips";
   drawWrapped(status, 18, 126, 204, 30, kMuted, 1, kSurface);
-  drawButton(10, 168, 220, 48, "Start now", ICON_PLAY, true, true);
-  drawButton(10, 224, 220, 50, cachedClips ? "Reload voice clips" : "Prepare voice clips",
-             ICON_VOLUME, canPrepare, false, "Optional | May take a while");
+  drawButton(10, 168, 220, 48, "Start game", ICON_PLAY, true, true);
+  drawButton(10, 224, 220, 50, "Prepare voices", ICON_VOLUME, canPrepare, false,
+             "One-time setup | No game beeps");
 }
 
 void Display::showGameRound(uint8_t round, uint8_t total, uint8_t score,
