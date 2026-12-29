@@ -174,7 +174,7 @@ class Display {
                        uint16_t sourceHeight);
 
   UiAction pollAction();
-  bool consumeAnyTouch();
+  bool consumeAnyTouch(UiAction* action = nullptr);
   void tick();
   UiScreen screen() const { return screen_; }
 
@@ -214,6 +214,7 @@ class Display {
   bool captureAutoApply_ = false;
   bool conversationActive_ = false;
   bool conversationListening_ = false;
+  bool conversationSpeaking_ = false;
   String conversationRepeatLabel_;
   bool ready_ = false;
   bool touchAvailable_ = false;

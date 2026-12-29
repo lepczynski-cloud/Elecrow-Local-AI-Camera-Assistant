@@ -32,7 +32,7 @@ bool parseDeviceCommand(const String& transcript, AssistantLanguage language,
 // the caller controls speech, microphone state and rate limiting.
 enum class PersonalityEvent : uint8_t {
   Boot, Greeting, Idle, CameraOpen, DarkLens, Saved, LightOn, LightOff,
-  Profile, Model
+  Profile, Model, Interrupt
 };
 String personalityLine(PersonalityEvent event, AssistantLanguage language,
                        bool playful, uint32_t variant);

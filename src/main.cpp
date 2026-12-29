@@ -38,6 +38,7 @@ UiServiceState services;
 UiControlState controls;
 String modelNotice = "Add favorites in Setup AP";
 String speechNotice = "Test tone, then test voice.";
+String lastChatError;
 
 bool settingsReady = false;
 bool clientReady = false;
@@ -52,6 +53,7 @@ bool voiceListenScheduled = false;
 uint8_t unclearTranscripts = 0;
 bool standbyActive = false;
 bool buttonConsumedByBlockingOperation = false;
+bool speechBackRequested = false;
 
 uint32_t voiceListenAt = 0;
 uint32_t lastGatewayAttempt = 0;
@@ -135,6 +137,10 @@ String eventText(PersonalityEvent event) {
 String greetingText() { return eventText(PersonalityEvent::Greeting); }
 String idleFarewell() { return eventText(PersonalityEvent::Idle); }
 
+bool playfulEnglish() {
+  return !polishLanguage() && settingsStore.current().playfulPersonality;
+}
+
 bool spokenRepliesEnabled() {
   return settingsStore.current().spokenReplies;
 }
@@ -145,15 +151,16 @@ UiAssistantState assistantUiState() {
   state.model = settings.aiModel;
   state.visionModel = settings.visionModel;
   state.activeVoice = !settings.usesLocalAi() ? String("Gateway voice")
-      : settings.activeTtsModel() == "qwen3-tts-cpp-1.7b-voicedesign" ? String("Designed voice")
-      : polishLanguage() ? settings.activeTtsModel() : settings.activeTtsVoice();
+      : polishLanguage() ? localAi.resolvedTtsModel(true)
+      : settings.activeTtsModel().indexOf("voicedesign") >= 0 ? String("Designed voice")
+      : settings.activeTtsVoice();
   state.eventRemarks = settings.eventRemarks;
   state.modelNotice = modelNotice;
   state.speechNotice = speechNotice;
   state.directBackend = settings.usesLocalAi();
   state.language = assistantLanguageName(settings.assistantLanguage);
   state.spokenReplies = settings.spokenReplies;
-  state.playfulPersonality = settings.playfulPersonality;
+  state.playfulPersonality = playfulEnglish();
   state.continuousConversation = settings.continuousConversation;
   state.visionAutoApply = settings.visionAutoApply;
   state.standbyMinutes = settings.standbyMinutes;
@@ -376,14 +383,14 @@ bool refreshGateway(const bool showProgress) {
   }
 
   services.diagnostic = "HTTP " + String(localAi.lastHttpStatus()) + ": API OK";
-  if (!services.ai) services.diagnostic += " | Chat missing";
-  else if (services.chatCheck) services.diagnostic += " | Chat check";
+  if (!services.ai) services.diagnostic += " | " + caps.aiError;
+  else if (services.chatCheck) services.diagnostic += " | Chat: " + lastChatError;
   if (!services.vision) services.diagnostic += " | Vision missing";
   else if (services.visionCheck) services.diagnostic += " | Vision check";
   if (!services.stt) services.diagnostic += " | STT missing";
   if (spokenRepliesEnabled()) {
-    if (!services.tts) services.diagnostic += " | TTS missing";
-    else if (services.ttsCheck) services.diagnostic += " | TTS check";
+    if (!services.tts) services.diagnostic += " | TTS missing: " + localAi.resolvedTtsModel(polishLanguage());
+    else if (services.ttsCheck) services.diagnostic += " | " + speechNotice;
   }
   if (services.ai && services.vision && services.stt && services.tts &&
       !services.chatCheck && !services.visionCheck && !services.ttsCheck) {
@@ -454,6 +461,22 @@ bool userCancelCallback(void*) {
   return false;
 }
 
+// Speech interruptions have a different meaning from stopping recording.
+// A Back touch remains navigation, not a request to open the microphone.
+bool speechCancelCallback(void*) {
+  display.tick();
+  UiAction action = UiAction::None;
+  if (display.consumeAnyTouch(&action)) {
+    speechBackRequested = action == UiAction::Back || action == UiAction::BackHome;
+    return true;
+  }
+  if (digitalRead(board::ACTION_BUTTON) == LOW) {
+    buttonConsumedByBlockingOperation = true;
+    return true;
+  }
+  return false;
+}
+
 void audioLevelCallback(void*, const uint8_t levelPercent,
                         const bool speechDetected) {
   display.updateListeningLevel(levelPercent, speechDetected);
@@ -474,16 +497,16 @@ bool playAudioId(const String& audioId, bool& interrupted) {
     Serial.println("[audio] download failed: " + error);
     services.ttsCheck = true;
     speechNotice = "Download: " + error;
-    services.diagnostic = "TTS audio download failed";
+    services.diagnostic = speechNotice;
     return false;
   }
-  display.setConversationStatus("Speaking... | Tap to stop", voiceSessionActive);
+  display.setConversationStatus(voiceSessionActive ? "Speaking | Tap to interrupt" : "Speaking | Tap to stop", voiceSessionActive);
   if (!audio.playWavInterruptible(speech.data(), speech.size(), error,
-                                  userCancelCallback, nullptr, interrupted)) {
+                                  speechCancelCallback, nullptr, interrupted)) {
     Serial.println("[audio] playback failed: " + error);
     services.ttsCheck = true;
     speechNotice = "Playback: " + error;
-    services.diagnostic = "TTS playback failed";
+    services.diagnostic = speechNotice;
     return false;
   }
   services.ttsCheck = false;
@@ -492,38 +515,79 @@ bool playAudioId(const String& audioId, bool& interrupted) {
   return true;
 }
 
+// Split only at valid UTF-8 boundaries. Prefer a sentence, then a word.
+// This also bounds the memory required for each audio response.
+size_t speechChunkEnd(const String& text, const size_t offset, const size_t limit) {
+  size_t end = std::min<size_t>(text.length(), offset + limit);
+  if (end == text.length()) return end;
+  while (end > offset && (static_cast<uint8_t>(text[end]) & 0xC0U) == 0x80U) --end;
+  size_t sentence = 0, space = 0;
+  for (size_t i = offset; i < end; ++i) {
+    const char c = text[i];
+    if (c == ' ' || c == '\n' || c == '\t') space = i + 1U;
+    if ((c == '.' || c == '!' || c == '?' || c == '\n') &&
+        (i + 1U == text.length() || text[i+1U] == ' ' || text[i+1U] == '\n') &&
+        i + 1U - offset >= 28U) sentence = i + 1U;
+  }
+  if (sentence) return sentence;
+  if (space > offset + limit / 3U) return space;
+  return end;
+}
+
 bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs = 0) {
   interrupted = false;
+  speechBackRequested = false;
   if (!spokenRepliesEnabled() || controls.volume == 0 || text.length() == 0) return true;
-  // Model discovery is advisory. A stale list must not suppress a valid speech
-  // request (e.g. a model installed after the last health check).
   if (!clientReady || WiFi.status() != WL_CONNECTED) {
     services.ttsCheck = true;
     speechNotice = "TTS: Wi-Fi/API not ready.";
     return false;
   }
-  // The text is already visible. Keep long LLM outputs from violating the
-  // speech endpoint's existing byte limit; never split a UTF-8 character.
-  String speech = text;
-  if (speech.length() > 1200U) {
-    size_t end = 1196U;
-    while (end > 0 && (static_cast<uint8_t>(speech[end]) & 0xC0U) == 0x80U) --end;
-    speech = speech.substring(0, end) + "...";
+  // Short replies keep a single request; long ones start with a short phrase.
+  // Never silently truncate the displayed reply, and never start the mic
+  // before all chunks have played (unless the user takes the turn).
+  size_t offset = 0;
+  size_t limit = text.length() > app_config::TTS_CHUNK_BYTES ? 160U : app_config::TTS_CHUNK_BYTES;
+  while (offset < text.length()) {
+    const size_t end = speechChunkEnd(text, offset, limit);
+    if (end <= offset) {
+      services.ttsCheck = true;
+      speechNotice = "TTS: invalid text boundary.";
+      return false;
+    }
+    String speech = text.substring(offset, end);
+    speech.trim();
+    if (!speech.length()) { offset = end; continue; }
+    // Touch/BOOT interrupts even between chunks. The HTTP request itself is
+    // synchronous; a touch made while waiting is handled before playback.
+    if (speechCancelCallback(nullptr)) { interrupted = true; return true; }
+    String audioId;
+    String error;
+    const uint32_t started = millis();
+    display.setConversationStatus("Preparing speech...", voiceSessionActive);
+    if (!localAi.synthesize(speech, languageCode(), false, audioId, error, timeoutMs)) {
+      // A verbose or high-rate WAV can still exceed the bound. Split once
+      // rather than lose the whole response. Never retry a missing model or
+      // a network failure automatically.
+      if (limit > 120U && speech.length() > 120U && error.indexOf("audio size limit") >= 0) {
+        limit = 120U;
+        Serial.println("[audio] WAV too large; splitting this chunk");
+        continue;
+      }
+      Serial.println("[audio] local TTS unavailable: " + error);
+      services.ttsCheck = true;
+      speechNotice = "TTS: " + error;
+      services.diagnostic = speechNotice;
+      return false;
+    }
+    Serial.printf("[latency] TTS chunk ready in %lu ms; text_bytes=%u\n",
+                  static_cast<unsigned long>(millis() - started), static_cast<unsigned>(speech.length()));
+    if (!playAudioId(audioId, interrupted)) return false;
+    if (interrupted) return true;
+    offset = end;
+    limit = app_config::TTS_CHUNK_BYTES;
   }
-  String audioId;
-  String error;
-  const uint32_t started = millis();
-  if (!localAi.synthesize(speech, languageCode(), false, audioId, error, timeoutMs)) {
-    Serial.println("[audio] local TTS unavailable: " + error);
-    services.ttsCheck = true;
-    speechNotice = "TTS: " + error;
-    services.diagnostic = "TTS request failed. Check model and voice.";
-    return false;
-  }
-  Serial.printf("[latency] TTS ready in %lu ms\n",
-                static_cast<unsigned long>(millis() - started));
-  // Cancellation during WAV playback also ends continuous conversation.
-  return playAudioId(audioId, interrupted);
+  return true;
 }
 
 // Automatic speech is optional, direct-LocalAI only, and never starts the mic.
@@ -534,7 +598,7 @@ bool queueRemark(const PersonalityEvent event) {
       !settings.spokenReplies || !controls.volume || !clientReady || !gatewayReady ||
       !services.tts || services.ttsCheck || WiFi.status() != WL_CONNECTED ||
       voiceSessionActive || standbyActive || busy ||
-      (event != PersonalityEvent::Boot && !settings.playfulPersonality)) return false;
+      (event != PersonalityEvent::Boot && !playfulEnglish())) return false;
   if (event == PersonalityEvent::DarkLens && remarkPending) return false;
   if (remarkSpokenBefore && millis() - lastRemarkAt < 8000U) return false;
   pendingRemark = event;
@@ -552,9 +616,9 @@ void processRemark() {
       pendingCapturePurpose != PendingCapturePurpose::None || !settings.eventRemarks ||
       !settings.spokenReplies || !controls.volume || !gatewayReady || !services.tts ||
       services.ttsCheck || WiFi.status() != WL_CONNECTED ||
-      (pendingRemark != PersonalityEvent::Boot && !settings.playfulPersonality)) return;
+      (pendingRemark != PersonalityEvent::Boot && !playfulEnglish())) return;
   const bool boot = pendingRemark == PersonalityEvent::Boot;
-  const bool playful = settings.playfulPersonality;
+  const bool playful = playfulEnglish();
   uint32_t bootHistory = boot ? settingsStore.loadBootReplyHistory(playful, settings.assistantLanguage) : 0U;
   const String line = boot
       ? bootPersonalityLine(settings.assistantLanguage, playful, esp_random(), bootHistory)
@@ -577,7 +641,7 @@ void processRemark() {
 void syncSelectedTts() {
   if (!settingsStore.current().usesLocalAi()) return;
   services.tts = gatewayReady && localAi.hasModelList() &&
-      localAi.isModelListed(settingsStore.current().activeTtsModel());
+      localAi.isModelListed(localAi.resolvedTtsModel(polishLanguage()));
   services.ttsCheck = false;
   speechNotice = services.tts ? "Test the selected voice." : "Check TTS model in Setup AP.";
 }
@@ -591,16 +655,43 @@ void scheduleNextVoiceListen(const uint32_t delayMs =
 }
 
 void completeVoiceTurn(const bool interrupted, const bool speechOk) {
+  // A tap/BOOT while talking is a request to take the conversational turn.
+  // Wait briefly for BOOT release, then acknowledge before opening the mic.
+  if (interrupted && speechBackRequested) {
+    busy = false;
+    showHome();
+    return;
+  }
+  if (interrupted && voiceSessionActive) {
+    const uint32_t started = millis();
+    while (digitalRead(board::ACTION_BUTTON) == LOW && millis() - started < 1500U) delay(15);
+    if (digitalRead(board::ACTION_BUTTON) == HIGH) {
+      bool stopAgain = false;
+      display.setConversationStatus("Your turn...", true);
+      const bool ackOk = speakText(eventText(PersonalityEvent::Interrupt), stopAgain);
+      if (stopAgain && speechBackRequested) {
+        busy = false;
+        showHome();
+        return;
+      }
+      if (!stopAgain) {
+        busy = false;
+        noteInteraction();
+        scheduleNextVoiceListen(150U);
+        if (!ackOk) display.setConversationStatus("TTS check | Your turn", true);
+        return;
+      }
+    }
+  }
   busy = false;
   noteInteraction();
   if (voiceSessionActive && settingsStore.current().continuousConversation &&
-      !interrupted) {
+      !interrupted && speechOk) {
     scheduleNextVoiceListen();
-    if (!speechOk) display.setConversationStatus("TTS check | Next question", true);
   } else {
     stopVoiceSession();
     display.setConversationStatus(interrupted ? "Mic off | Speech stopped"
-                                      : !speechOk ? "Mic off | TTS check"
+                                      : !speechOk ? "TTS failed | Ask again"
                                                   : "Mic off | Ask again", false);
   }
 }
@@ -626,8 +717,9 @@ void presentAssistantResponse(const AssistantResponse& response,
     completeVoiceTurn(interrupted, speechOk);
   } else {
     busy = false;
+    if (interrupted && speechBackRequested) { showHome(); return; }
     noteInteraction();
-    display.setConversationStatus(!speechOk ? "TTS check | Text ready" : "Local AI answer", false);
+    display.setConversationStatus(interrupted ? "Speech stopped | Text ready" : !speechOk ? "TTS failed | Text ready" : "Local AI answer", false);
   }
 }
 
@@ -709,10 +801,8 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
                            : app_config::VOICE_PROMPT;
-  if (settingsStore.current().playfulPersonality) {
-    prompt += app_config::PLAYFUL_PROMPT;
-  }
-  if (polishLanguage() && settingsStore.current().playfulPersonality) prompt += " Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
+  if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
+  if (polishLanguage()) prompt += " Odpowiadaj naturalnie i neutralnie, bez flirtu. Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
   AssistantResponse response;
   String error;
   const uint32_t started = millis();
@@ -724,7 +814,7 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                        : settingsStore.current().aiModel, languageCode(),
                    false, response, error)) {
     if (hasImage) services.visionCheck = true;
-    else services.chatCheck = true;
+    else { services.chatCheck = true; lastChatError = error; }
     // Inference failure is not a failed health check of the whole API.
     // Wi-Fi loss is the only immediate reason to clear all service flags.
     updateServiceStateFromRuntime();
@@ -750,6 +840,7 @@ void runAssistantQuery(const String& imageId, const String& transcript,
   } else {
     services.ai = true;
     services.chatCheck = false;
+    lastChatError = "";
   }
   services.diagnostic = hasImage ? "Vision inference OK" : "Chat inference OK";
   Serial.printf("[latency] assistant text ready in %lu ms\n",
@@ -895,10 +986,7 @@ void startVoiceConversation(const bool playGreeting) {
     const bool speechOk = speakText(greeting, interrupted);
     if (!speechOk) display.setConversationStatus("TTS check | Ready to listen", true);
     if (interrupted) {
-      stopVoiceSession();
-      busy = false;
-      display.setConversationStatus("Mic off | Speech stopped", false);
-      noteInteraction();
+      completeVoiceTurn(true, speechOk);
       return;
     }
   }
@@ -1119,6 +1207,7 @@ bool updateAssistantPreferences(const String& model,
   }
   if (modelChanged && settingsStore.hasNetworkConfiguration()) {
     services.chatCheck = false;
+    lastChatError = "";
     services.visionCheck = false;
     clientReady = localAi.begin(settingsStore.current(), error);
     gatewayReady = false;
@@ -1169,7 +1258,7 @@ bool cycleSavedModel(const bool vision) {
     return false;
   }
   if (vision) services.visionCheck = false;
-  else services.chatCheck = false;
+  else { services.chatCheck = false; lastChatError = ""; }
   clientReady = localAi.begin(settingsStore.current(), error);
   gatewayReady = false;
   const bool online = refreshGateway(false);
@@ -1491,7 +1580,7 @@ void processUiAction(const UiAction action) {
         busy = true;
         display.showBusy("VOICE TEST", "Requesting selected TTS voice...");
         bool interrupted = false;
-        const String test = settingsStore.current().playfulPersonality
+        const String test = playfulEnglish()
             ? eventText(PersonalityEvent::Profile)
             : polishLanguage() ? String("Cześć. To jest test głosu.")
                                : String("Hello. This is a voice test.");
@@ -1504,6 +1593,11 @@ void processUiAction(const UiAction action) {
     }
     case UiAction::ToggleSpokenReplies:
     case UiAction::TogglePersonality: {
+      if (action == UiAction::TogglePersonality && polishLanguage()) {
+        speechNotice = "Polish uses one neutral voice.";
+        display.showSpeechSettings(assistantUiState());
+        break;
+      }
       const DeviceSettings& current = settingsStore.current();
       const bool spoken = action == UiAction::ToggleSpokenReplies
                               ? !current.spokenReplies : current.spokenReplies;
@@ -1562,14 +1656,26 @@ void processUiAction(const UiAction action) {
       cycleStandbyTimeout();
       display.showBehaviorSettings(assistantUiState());
       break;
-    case UiAction::RefreshHealth:
+    case UiAction::RefreshHealth: {
       display.showBusy("HEALTH", "Checking Wi-Fi, AI and voice services...");
       if (WiFi.status() != WL_CONNECTED) connectWifi(false);
       refreshGateway(false);
+      if (gatewayReady && services.ai && services.chatCheck && localAi.usesLocalAi()) {
+        display.showBusy("HEALTH", "Testing selected chat model...");
+        AssistantResponse probe;
+        String error;
+        const bool ok = localAi.ask("", "Reply with OK.", "Reply with one word only.",
+            settingsStore.current().aiModel, "en", false, probe, error);
+        services.chatCheck = !ok;
+        lastChatError = ok ? String() : error;
+        services.diagnostic = ok ? String("Chat inference OK; API/models listed") : String("Chat: ") + error;
+        Serial.println("[health] " + services.diagnostic);
+      }
       busy = false;
       display.showNetworkSettings(WiFi.localIP().toString(),
                                   localAi.gatewayDescription(), services);
       break;
+    }
     case UiAction::OpenPortal:
       runConfigPortal("Configuration requested from the touchscreen");
       break;
@@ -1633,7 +1739,7 @@ void updatePreview() {
       display.drawCameraFrame(frame->buf, frameWidth, frameHeight);
   const bool dark = rendered && isVeryDarkRgb565(frame->buf, frame->len, frameWidth, frameHeight);
   camera.releaseFrame(frame);
-  if (rendered && settingsStore.current().playfulPersonality && settingsStore.current().eventRemarks) {
+  if (rendered && playfulEnglish() && settingsStore.current().eventRemarks) {
     if (dark) {
       brightFrames = 0;
       if (darkFrames < 8) ++darkFrames;

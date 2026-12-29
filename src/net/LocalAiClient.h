@@ -37,6 +37,7 @@ class LocalAiClient {
   int lastHttpStatus() const { return lastHttpStatus_; }
   bool hasModelList() const { return modelListValid_; }
   bool isModelListed(const String& model) const;
+  String resolvedTtsModel(bool polish) const;
   void applyVoiceProfile(bool playful) { settings_.playfulPersonality = playful; }
   void applyLanguage(AssistantLanguage language) { settings_.assistantLanguage = language; }
 

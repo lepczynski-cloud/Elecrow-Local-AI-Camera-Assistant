@@ -14,7 +14,7 @@ inline constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 30000;
 inline constexpr uint16_t SERVER_REQUEST_TIMEOUT_MS = 60000;
 inline constexpr uint16_t SERVER_HEALTH_TIMEOUT_MS = 8000;
 inline constexpr uint32_t SERVER_CONNECT_TIMEOUT_MS = 3500;
-inline constexpr uint32_t SERVER_RETRY_INTERVAL_MS = 15000;
+inline constexpr uint32_t SERVER_RETRY_INTERVAL_MS = 60000;
 inline constexpr uint32_t BUTTON_DEBOUNCE_MS = 55;
 inline constexpr uint32_t BUTTON_DOUBLE_CLICK_MS = 450;
 inline constexpr uint32_t BUTTON_LONG_PRESS_MS = 5000;
@@ -41,6 +41,7 @@ inline constexpr size_t MAX_RAW_FRAME_BYTES = 640 * 480 * 2;
 inline constexpr size_t MAX_RAW_FRAME_PACKET_BYTES = MAX_RAW_FRAME_BYTES + 12;
 inline constexpr size_t MAX_WAV_UPLOAD_BYTES = 512 * 1024;
 inline constexpr size_t MAX_WAV_DOWNLOAD_BYTES = 2 * 1024 * 1024;
+inline constexpr size_t TTS_CHUNK_BYTES = 240;
 inline constexpr size_t MAX_JSON_RESPONSE_BYTES = 24 * 1024;
 
 inline constexpr uint8_t JPEG_QUALITY = 80;

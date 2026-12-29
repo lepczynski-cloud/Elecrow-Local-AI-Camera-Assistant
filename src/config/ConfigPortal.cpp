@@ -610,7 +610,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   modelField("stt_model", "Speech-to-text model", settings.sttModel);
   modelField("tts_model", "Neutral English TTS model", settings.ttsModel);
   modelField("tts_play_model", "Playful English TTS model", settings.playfulTtsModel);
-  modelField("tts_pl_model", "Polish TTS model (both profiles)", settings.polishTtsModel);
+  modelField("tts_pl_model", "Polish TTS model (Neutral only)", settings.polishTtsModel);
   body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT and Pocket TTS for English speech.</p>");
   body += F("<label for='tts_voice'>Playful English voice (Pocket TTS: eponine, azelma, cosette)</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
@@ -621,7 +621,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
   body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
           htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original warm, playful voice description. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish, install a Polish model such as piper-pl-gosia (see repository instructions). Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
+  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original warm, playful voice description. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the installed ID (e.g. piper-pl-gosia-medium-crispasr, or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");
@@ -636,7 +636,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
           ">Speak answers with the configured TTS voice</label>";
   body += String("<label class='check'><input type='checkbox' name='playful_personality' value='1'") +
           (settings.playfulPersonality ? " checked" : "") +
-          ">Playful voice profile (witty, cheeky and gently sarcastic); unchecked = Neutral</label>";
+          ">English Playful voice profile (witty, cheeky and gently sarcastic); unchecked = Neutral. Polish is always neutral.</label>";
   body += String("<label class='check'><input type='checkbox' name='event_remarks' value='1'") +
           (settings.eventRemarks ? " checked" : "") +
           ">Speak a short introduction at boot and optional Playful menu/camera comments</label>";
@@ -741,6 +741,11 @@ String ConfigPortal::renderSettings(const String& notice) const {
       if (ip !== el('server_ip').value || port !== el('server_port').value) throw new Error('Address changed; check again.');
       if (!Array.isArray(result.models)) throw new Error('Invalid model list');
       el('backend').value = 'localai';
+      const gosiaIds = ['piper-pl-gosia-medium-crispasr','piper-pl-gosia'];
+      const plField = el('tts_pl_model');
+      const plAlias = gosiaIds.includes(plField.value) && !result.models.includes(plField.value)
+        ? gosiaIds.find(id => result.models.includes(id)) : undefined;
+      if (plAlias) plField.value = plAlias;
       fields.forEach(id => {
         const pick = el(id + '_pick');
         pick.replaceChildren(new Option('Choose an installed model...', ''));
@@ -759,7 +764,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
       if (document.querySelector('input[name=spoken_replies]').checked) activeFields.push(speechField);
       const missing = activeFields.filter(id => !result.models.includes(el(id).value));
       status.textContent = 'HTTP ' + result.status + ': compatible API detected. ' + result.models.length + ' model(s) listed. ' +
-        (missing.length ? 'Check the fields whose values are not listed. ' : 'All active model names are listed. ') + 'Save to use LocalAI direct.';
+        (missing.length ? 'Check the fields whose values are not listed. ' : 'All active model names are listed. ') + (plAlias ? 'Polish Gosia ID matched: ' + plAlias + '. ' : '') + 'Save to use LocalAI direct.';
     } catch (error) {
       status.textContent = error.message || 'Discovery failed.';
     } finally { button.disabled = false; }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.8
+
+- more expressive adult English Vivi voice instructions, retained selected English models and voices;
+- use neutral Polish only; match known Gosia aliases to installed model IDs, retain custom IDs, expose actual TTS/backend errors;
+- reduced stored reply text to English Vivi and neutral Polish: 275 lines in 33 independently rotating pools, plus essential fixed English prompts;
+- speak long answers in UTF-8-safe chunks with a shorter first phrase and bounded retry for oversized WAVs; pause listening after TTS errors;
+- interrupt active voice playback by touch/BOOT, acknowledge and reopen the microphone; Back still exits, no microphone during playback;
+- explicitly probe a listed chat model after an inference failure on manual Network health check; retain real error and increase discovery cache to 60 seconds;
+- preserved the working hardware drivers, model settings, dependencies, photos, website installer and existing build entrypoint.
+
 ## 0.8.7
 
 - added two original bilingual alternatives to every existing reply pool and three variants for formerly fixed Neutral responses; 269 bilingual entries in 31 pools, including 12 Playful startup introductions;

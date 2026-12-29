@@ -502,7 +502,7 @@ void Display::showBehaviorSettings(const UiAssistantState& assistant) {
   drawBackground();
   drawHeader("BEHAVIOR", "Tap a large row to change it", true);
   drawButton(10, 49, 220, 52, "Voice & profile", ICON_VOLUME, true, false,
-             assistant.playfulPersonality ? "Playful / feminine" : "Neutral");
+             assistant.language == "Polish" ? "Polish / neutral" : assistant.playfulPersonality ? "Playful / feminine" : "Neutral");
   drawButton(10, 107, 220, 48,
              assistant.continuousConversation ? "Continuous: ON" : "Continuous: OFF",
              ICON_MIC, true, assistant.continuousConversation);
@@ -523,8 +523,8 @@ void Display::showSpeechSettings(const UiAssistantState& assistant) {
   drawButton(10, 48, 220, 32,
              assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
              ICON_VOLUME, true, assistant.spokenReplies);
-  drawButton(10, 84, 220, 42, assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
-             ICON_AI, true, assistant.playfulPersonality, assistant.activeVoice);
+  drawButton(10, 84, 220, 42, assistant.language == "Polish" ? "Polish: Neutral" : assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
+             ICON_AI, assistant.language != "Polish", assistant.playfulPersonality, assistant.activeVoice);
   drawButton(10, 130, 220, 32, assistant.eventRemarks ? "Auto remarks: ON" : "Auto remarks: OFF",
              ICON_AI, true, assistant.eventRemarks);
   drawButton(10, 166, 220, 32, "Test speaker (tone)", ICON_VOLUME);
@@ -718,6 +718,7 @@ void Display::showConversation(const String& transcript, const String& answer,
   screen_ = UiScreen::Conversation;
   conversationActive_ = false;
   conversationListening_ = false;
+  conversationSpeaking_ = false;
   conversationRepeatLabel_ = repeatLabel;
   drawBackground();
   drawHeader("LOCAL ASSISTANT", footer, true);
@@ -749,12 +750,16 @@ void Display::setConversationStatus(const String& status, const bool sessionActi
   gfx.setTextColor(listening ? kGreen : kMuted, kBgTop);
   gfx.setCursor(49, 28);
   gfx.print(displaySafe(status).substring(0, 30));
-  if (sessionActive != conversationActive_) {
+  const bool speaking = sessionActive && (status.startsWith("Speaking") ||
+      status.startsWith("Preparing speech") || status.startsWith("Preparing greeting") ||
+      status.startsWith("Your turn"));
+  if (sessionActive != conversationActive_ || speaking != conversationSpeaking_) {
     drawButton(124, 226, 108, 51,
-               sessionActive ? "Stop" : conversationRepeatLabel_,
+               sessionActive ? (speaking ? "Interrupt" : "Stop") : conversationRepeatLabel_,
                sessionActive ? ICON_STOP : ICON_MIC, true, sessionActive);
   }
   conversationActive_ = sessionActive;
+  conversationSpeaking_ = speaking;
   if (listening && !conversationListening_) listeningSpeech_ = false;
   conversationListening_ = listening;
 }
@@ -1261,10 +1266,11 @@ UiAction Display::pollAction() {
   return action;
 }
 
-bool Display::consumeAnyTouch() {
+bool Display::consumeAnyTouch(UiAction* action) {
   uint16_t x = 0;
   uint16_t y = 0;
   if (!readNewTouch(x, y)) return false;
+  if (action) *action = gestureAction_ != UiAction::None ? gestureAction_ : actionForPoint(x, y);
   gestureAction_ = UiAction::None;
   Serial.printf("[ui] interrupt release=%u,%u screen=%u\n", x, y,
                 static_cast<unsigned>(screen_));

@@ -70,7 +70,7 @@ struct DeviceSettings {
   String playfulTtsModel = "pocket-tts";
   String ttsVoice = "eponine";  // Playful English profile
   String neutralTtsVoice = "alba";
-  String polishTtsModel = "piper-pl-gosia";
+  String polishTtsModel = "piper-pl-gosia-medium-crispasr";
   String polishTtsVoice = "default";  // Use the Polish model's own speaker
   bool eventRemarks = true;  // Boot introduction and optional Playful UI remarks
   String chatFavorites;   // canonical comma-separated IDs, includes selected model

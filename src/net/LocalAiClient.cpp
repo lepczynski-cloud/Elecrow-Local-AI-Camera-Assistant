@@ -397,6 +397,17 @@ bool LocalAiClient::isModelListed(const String& model) const {
   return modelListValid_ && modelListContains(installedModels_, model);
 }
 
+String LocalAiClient::resolvedTtsModel(const bool polish) const {
+  const String& configured = settings_.ttsModelForLanguage(polish);
+  if (!polish || !modelListValid_ || isModelListed(configured)) return configured;
+  // Only interchange the two known Gosia IDs, never guess a different model.
+  if (configured == "piper-pl-gosia" && isModelListed("piper-pl-gosia-medium-crispasr"))
+    return String("piper-pl-gosia-medium-crispasr");
+  if (configured == "piper-pl-gosia-medium-crispasr" && isModelListed("piper-pl-gosia"))
+    return String("piper-pl-gosia");
+  return configured;
+}
+
 bool LocalAiClient::directHealthCheck(String& error) {
   modelListValid_ = discoverModels(installedModels_, error);
   if (!modelListValid_) return false;
@@ -406,7 +417,7 @@ bool LocalAiClient::directHealthCheck(String& error) {
   capabilities_.aiReady = modelListContains(models, settings_.aiModel);
   capabilities_.visionReady = modelListContains(models, settings_.visionModel);
   capabilities_.sttReady = modelListContains(models, settings_.sttModel);
-  capabilities_.ttsReady = modelListContains(models, settings_.activeTtsModel());
+  capabilities_.ttsReady = modelListContains(models, resolvedTtsModel(settings_.assistantLanguage == AssistantLanguage::Polish));
 
   if (!capabilities_.aiReady) {
     capabilities_.aiError = "Chat model not listed: " + settings_.aiModel;
@@ -419,7 +430,7 @@ bool LocalAiClient::directHealthCheck(String& error) {
   }
   if (!capabilities_.ttsReady) {
     if (capabilities_.voiceError.length()) capabilities_.voiceError += "; ";
-    capabilities_.voiceError += "TTS model not listed: " + settings_.activeTtsModel();
+    capabilities_.voiceError += "TTS model not listed: " + resolvedTtsModel(settings_.assistantLanguage == AssistantLanguage::Polish);
   }
   // A listed model is not a guarantee of inference readiness or modality.
   // Chat, vision, transcription and speech report their own runtime errors.
@@ -780,7 +791,7 @@ bool LocalAiClient::directAsk(const String& transcript, const String& prompt,
       return false;
     }
     if (!document["error"].isNull()) {
-      error = "LocalAI returned an API error. Check server logs.";
+      error = "LocalAI API error: " + responseErrorDetail(responseBody);
       return false;
     }
     const JsonObjectConst choice = document["choices"][0].as<JsonObjectConst>();
@@ -903,7 +914,7 @@ bool LocalAiClient::directSynthesize(const String& text,
 
   JsonDocument request;
   const bool polish = language == "pl";
-  const String& model = settings_.ttsModelForLanguage(polish);
+  const String model = resolvedTtsModel(polish);
   const String& voice = settings_.ttsVoiceForLanguage(polish);
   if (polish && model == "pocket-tts") {
     error = "Pocket TTS English cannot read Polish. Set a Polish TTS model in Setup AP.";
@@ -911,29 +922,38 @@ bool LocalAiClient::directSynthesize(const String& text,
   }
   request["model"] = model;
   request["input"] = speechText;
-  const bool voiceDesign = !polish && model == "qwen3-tts-cpp-1.7b-voicedesign";
-  if (voiceDesign) {
-    request["language"] = "en";
-    request["instructions"] = settings_.playfulPersonality
-        ? "An original adult female English voice with a warm, velvety mid-low register, a smiling slightly breathy tone and clear articulation. Sound like a mischievous, charming comedy performer: lightly flirtatious, playfully sarcastic, confident, with a natural rise and fall, brief teasing pauses and a crisp punchline. Conversational, lively, not a solemn newsreader; no exaggerated whispering."
-        : "An original adult female voice with a warm, calm and clear speaking style.";
-  } else {
-    // A single-speaker Piper config needs no reference voice. Never pass an
-    // English Pocket voice ID to a different Polish model.
-    if (voice != "default") request["voice"] = voice;
-    if (model.startsWith("qwen3-tts-cpp")) request["language"] = language;
+  const bool voiceDesign = !polish && model.indexOf("voicedesign") >= 0;
+  if (!polish && settings_.playfulPersonality && model != "pocket-tts") {
+    request["instructions"] = "Adult woman, natural English. Silky, intimate mid-low pitch, soft breathy resonance, warm audible smile. Confident, playfully seductive, teasing and mischievous, with a hint of amused sarcasm. Speak at a relaxed conversational pace, gently stretch a teasing word, pause briefly before the punchline, lift pitch with mock surprise then finish with a low, smiling cadence. Expressive close-mic delivery, clear consonants, natural volume. Never monotone, formal, robotic or exaggerated whispering.";
+  } else if (voiceDesign) {
+    request["instructions"] = "An original adult female voice with a warm, calm and clear speaking style.";
   }
+  // The chosen speaker is retained on fixed-voice backends. VoiceDesign
+  // receives the instructions, not a Pocket TTS speaker or reference clip.
+  const bool singleSpeakerGosia = polish && (model == "piper-pl-gosia" ||
+      model == "piper-pl-gosia-medium-crispasr");
+  if (!voiceDesign && !singleSpeakerGosia && voice != "default") request["voice"] = voice;
+  if (voiceDesign || model.startsWith("qwen3-tts-cpp")) request["language"] = language;
   request["response_format"] = "wav";
   String requestBody;
   serializeJson(request, requestBody);
 
+  Serial.printf("[local-ai] requesting speech: model=%s, language=%s\n", model.c_str(), language.c_str());
   OwnedBuffer generated;
   if (!directBinaryPost(
           "/v1/audio/speech", "application/json",
           reinterpret_cast<const uint8_t*>(requestBody.c_str()),
           requestBody.length(), app_config::MAX_WAV_DOWNLOAD_BYTES, generated,
           error, timeoutMs)) {
-    if (lastHttpStatus_ != 404 && lastHttpStatus_ != 405) return false;
+    // A model/backend 404 is not a missing HTTP route. Preserve its diagnosis.
+    String lowerError = error;
+    lowerError.toLowerCase();
+    const bool routeMissing = lastHttpStatus_ == 405 ||
+        (lastHttpStatus_ == 404 && lowerError.indexOf("404 page not found") >= 0);
+    if (!routeMissing) {
+      error = "TTS " + model + ": " + error;
+      return false;
+    }
     Serial.println("[local-ai] speech route unavailable; trying /tts once");
     error = "";
     if (!directBinaryPost("/tts", "application/json",
@@ -1069,9 +1089,10 @@ bool LocalAiClient::directStringRequest(
   Serial.printf("[local-ai] %s %s -> %d\n", method.c_str(), path.c_str(), statusCode);
   if (statusCode < 200 || statusCode >= 300) {
     String detail;
-    if (statusCode > 0 && http.getSize() >= 0 &&
-        http.getSize() <= static_cast<int>(kMaximumErrorBodyBytes)) {
-      detail = responseErrorDetail(http.getString());
+    if (statusCode > 0 && http.getSize() <= static_cast<int>(kMaximumErrorBodyBytes)) {
+      BoundedStringSink errorSink(kMaximumErrorBodyBytes);
+      http.writeToStream(&errorSink);
+      detail = responseErrorDetail(errorSink.value());
     }
     error = statusCode < 0
                 ? "Cannot connect to " + gatewayDescription() + " (" +
@@ -1161,7 +1182,8 @@ bool LocalAiClient::directBinaryPost(const String& path,
 
   const int declaredSize = http.getSize();
   if (declaredSize == 0 || declaredSize > static_cast<int>(maximumBytes)) {
-    error = "LocalAI returned an invalid audio response size.";
+    error = declaredSize == 0 ? "LocalAI returned an empty audio response."
+                              : "LocalAI exceeded the audio size limit.";
     http.end();
     return false;
   }
@@ -1180,7 +1202,8 @@ bool LocalAiClient::directBinaryPost(const String& path,
   if (copied < 0 || sink.overflowed() || received <= 44 ||
       (declaredSize >= 0 && received != static_cast<size_t>(declaredSize))) {
     std::free(data);
-    error = "The LocalAI audio response is incomplete.";
+    error = sink.overflowed() ? "LocalAI exceeded the audio size limit."
+                              : "The LocalAI audio response is incomplete.";
     http.end();
     return false;
   }
