@@ -63,6 +63,10 @@ enum class UiScreen : uint8_t {
   Conversation,
   Standby,
   Error,
+  CompanionChoice,
+  GameMenu,
+  ReflexGame,
+  GameSummary,
 };
 
 enum class UiAction : uint8_t {
@@ -116,6 +120,16 @@ enum class UiAction : uint8_t {
   RefreshHealth,
   OpenPortal,
   AskAgain,
+  ChoiceYes,
+  ChoiceNo,
+  OpenGame,
+  PrepareGameVoices,
+  StartGame,
+  GameHit,
+  GameTrap,
+  GameMiss,
+  ReplayGame,
+  ExitGame,
 };
 
 class Display {
@@ -165,6 +179,11 @@ class Display {
   // Update only the small status line and action button, never the answer card.
   void setConversationStatus(const String& status, bool sessionActive,
                              bool listening = false);
+  void showCompanionChoice(const String& title, const String& question);
+  void showGameMenu(uint8_t cachedClips, bool canPrepare, const String& notice = "");
+  void showGameRound(uint8_t round, uint8_t total, uint8_t score, uint8_t target, uint8_t trap);
+  void showGameFeedback(const String& text, uint8_t round, uint8_t total, uint8_t score, bool hit);
+  void showGameSummary(uint8_t score, uint8_t total, const String& text);
   void showStandby();
   void showError(const String& message);
 
@@ -215,6 +234,10 @@ class Display {
   bool conversationActive_ = false;
   bool conversationListening_ = false;
   bool conversationSpeaking_ = false;
+  uint8_t gameTargetSlot_ = 255;
+  uint8_t gameTrapSlot_ = 255;
+  bool gameInputEnabled_ = false;
+  uint32_t gameTargetDrawnAt_ = 0;
   String conversationRepeatLabel_;
   bool ready_ = false;
   bool touchAvailable_ = false;

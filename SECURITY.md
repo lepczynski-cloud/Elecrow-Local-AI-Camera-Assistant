@@ -61,3 +61,7 @@ The firmware allows the administrator password to remain `admin` and does not im
 ## Reporting a vulnerability
 
 Open a sanitized issue without real passwords, API keys, pairing secrets, certificates, camera frames or recordings. For sensitive reports, contact the repository owner privately through the channels listed on the project profile.
+
+### Optional live services
+
+Weather is off by default. When enabled, configured coordinates are sent to Open-Meteo using verified HTTPS; no microphone, image, question or LocalAI key is included. Optional NTP contacts only the configured time host. HTTP Date from the configured LAN backend is trusted for clock synchronization; keep that server clock accurate. Game clips are temporary RAM data.

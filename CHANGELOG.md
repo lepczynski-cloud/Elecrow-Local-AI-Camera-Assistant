@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- dedicated rotating jokes, real local clock and optional HTTPS Open-Meteo current weather with original playful comments;
+- touch-confirmed conversation offers and bounded idle invitations, with microphone closed during choices;
+- eight-round local Quick Touch reflex game with green targets, red traps, instant text/tones and optional six RAM-cached voice clips;
+- retain short conversational responses, existing voice selection, larger WAV chunks, hardware drivers, images and Cloudflare-only installer.
+
 ## 0.8.9
 
 - conversational voice answers default to one short natural sentence; explicit requests for detail or acceptance of a detail offer use a longer spoken answer;

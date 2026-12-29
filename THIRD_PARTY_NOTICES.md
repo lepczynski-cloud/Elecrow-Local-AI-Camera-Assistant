@@ -24,3 +24,7 @@ Elecrow names are used only to describe compatible hardware. This repository doe
 - [Piper Gosia medium v1.0.0](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/pl/pl_PL/gosia/medium): optional upstream Polish speaker; see its model card and the voice repository license. The voice's training data is listed as CC0.
 
 No commercial gadget recording, cloned voice or third-party dialogue is distributed.
+
+### Optional weather data
+
+Current weather data: [Open-Meteo](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), subject to [API terms](https://open-meteo.com/en/terms). The weather TLS trust anchors are public [ISRG root certificates](https://letsencrypt.org/certificates/).

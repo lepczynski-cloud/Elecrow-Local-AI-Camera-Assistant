@@ -294,9 +294,10 @@ void Display::showVoice(const UiServiceState& services, const bool includeCamera
   drawButton(10, 152, 220, 39,
              includeCamera ? "Camera included" : "Voice only", ICON_CAMERA,
              true, includeCamera);
-  drawButton(10, 196, 220, 39,
-             spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
+  drawButton(10, 196, 126, 39,
+             spokenReplies ? "Speech ON" : "Speech OFF",
              ICON_VOLUME, true, spokenReplies);
+  drawButton(144, 196, 86, 39, "Play", ICON_PLAY, true, false);
   if (hint.length() > 0) {
     gfx.fillRect(10, 235, 220, 8, kBgBottom);
     gfx.setTextColor(kMuted, kBgBottom);
@@ -762,6 +763,93 @@ void Display::setConversationStatus(const String& status, const bool sessionActi
   conversationSpeaking_ = speaking;
   if (listening && !conversationListening_) listeningSpeech_ = false;
   conversationListening_ = listening;
+}
+
+void Display::showCompanionChoice(const String& title, const String& question) {
+  screen_ = UiScreen::CompanionChoice;
+  drawBackground();
+  drawHeader(title, "Mic off | Tap Yes or No", true);
+  drawCard(10, 55, 220, 155, kSurface, kAccent2, 14);
+  drawIcon(ICON_AI, 120, 78, kAccent, 2);
+  drawWrapped(question, 21, 107, 198, 93, kText, 1, kSurface);
+  gfx.setTextSize(1);
+  drawButton(10, 224, 105, 50, "No", ICON_BACK, true, false);
+  drawButton(125, 224, 105, 50, "Yes", ICON_CHECK, true, true);
+}
+
+void Display::showGameMenu(uint8_t cachedClips, bool canPrepare, const String& notice) {
+  screen_ = UiScreen::GameMenu;
+  gameInputEnabled_ = false;
+  drawBackground();
+  drawHeader("QUICK TOUCH", "8 rounds | No microphone", true);
+  drawCard(10, 54, 220, 107, kSurface, kAccent2, 12);
+  drawIcon(ICON_CHECK, 32, 73, kGreen, 1);
+  drawIcon(ICON_ERROR, 208, 73, kRed, 1);
+  drawWrapped("Tap green before it disappears. Never touch red!", 18, 93, 204, 34, kText, 1, kSurface);
+  String status = notice;
+  if (!status.length()) status = cachedClips ? String(String(cachedClips) + "/6 voices ready in RAM") : String("Instant play: local text + sound cues.");
+  drawWrapped(status, 18, 126, 204, 30, kMuted, 1, kSurface);
+  drawButton(10, 168, 220, 48, "Start now", ICON_PLAY, true, true);
+  drawButton(10, 224, 220, 50, cachedClips ? "Reload voice clips" : "Prepare voice clips",
+             ICON_VOLUME, canPrepare, false, "Optional | May take a while");
+}
+
+void Display::showGameRound(uint8_t round, uint8_t total, uint8_t score,
+                            uint8_t target, uint8_t trap) {
+  screen_ = UiScreen::ReflexGame;
+  gameTargetSlot_ = target;
+  gameTrapSlot_ = trap;
+  gameInputEnabled_ = true;
+  drawBackground();
+  drawHeader("QUICK TOUCH", "Round " + String(round) + "/" + String(total) + " | Hits " + String(score), true);
+  for (uint8_t slot = 0; slot < 6; ++slot) {
+    const int x = 10 + 76 * (slot % 3);
+    const int y = 60 + 76 * (slot / 3);
+    const bool green = slot == target;
+    const bool red = slot == trap;
+    const uint16_t color = green ? kGreen : red ? kRed : kBorder;
+    const uint16_t fill = green || red ? blend565(kSurface, color, 75) : kSurface;
+    drawCard(x, y, 65, 65, fill, color, 13);
+    if (green || red) {
+      drawIcon(green ? ICON_CHECK : ICON_ERROR, x + 32, y + 32, color, 2);
+    } else {
+      gfx.fillCircle(x + 32, y + 32, 4, kMuted);
+    }
+  }
+  drawCard(10, 221, 220, 50, kSurface, kBorder, 11);
+  drawWrapped("Touch GREEN. Leave RED alone!", 18, 234, 204, 27, kText, 1, kSurface);
+  gameTargetDrawnAt_ = millis();
+}
+
+void Display::showGameFeedback(const String& text, uint8_t round, uint8_t total,
+                               uint8_t score, bool hit) {
+  screen_ = UiScreen::ReflexGame;
+  gameInputEnabled_ = false;
+  drawBackground();
+  drawHeader("QUICK TOUCH", "Round " + String(round) + "/" + String(total) + " | Hits " + String(score), true);
+  drawCard(10, 57, 220, 158, kSurface, hit ? kGreen : kAmber, 14);
+  drawIcon(hit ? ICON_CHECK : ICON_ERROR, 120, 92, hit ? kGreen : kAmber, 3);
+  drawWrapped(text, 21, 126, 198, 76, kText, 2, kSurface);
+  gfx.setTextSize(1);
+  drawWrapped("Get ready for the next target...", 15, 235, 210, 26, kMuted, 1, kBgBottom);
+}
+
+void Display::showGameSummary(uint8_t score, uint8_t total, const String& text) {
+  screen_ = UiScreen::GameSummary;
+  gameInputEnabled_ = false;
+  drawBackground();
+  drawHeader("QUICK TOUCH", "Game complete | Mic off", true);
+  drawCard(10, 55, 220, 155, kSurface, kAccent, 14);
+  gfx.setFont(&fonts::Font2);
+  gfx.setTextSize(2);
+  String label = String(score) + " / " + String(total);
+  gfx.setTextColor(kGreen, kSurface);
+  gfx.setCursor((240 - gfx.textWidth(label)) / 2, 76);
+  gfx.print(label);
+  gfx.setTextSize(1);
+  drawWrapped(text, 21, 126, 198, 70, kText, 1, kSurface);
+  drawButton(10, 224, 104, 50, "Done", ICON_BACK, true, false);
+  drawButton(124, 224, 106, 50, "Again", ICON_PLAY, true, true);
 }
 
 void Display::showStandby() {
@@ -1345,7 +1433,8 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
                                    : UiAction::StartConversation;
       }
       if (inside(x, y, 10, 152, 220, 39)) return UiAction::ToggleVoiceCamera;
-      if (inside(x, y, 10, 196, 220, 39)) return UiAction::ToggleSpokenReplies;
+      if (inside(x, y, 10, 196, 126, 39)) return UiAction::ToggleSpokenReplies;
+      if (inside(x, y, 144, 196, 86, 39)) return UiAction::OpenGame;
       break;
     case UiScreen::ControlsSound:
       if (inside(x, y, 10, 52, 220, 70)) return UiAction::OpenBrightness;
@@ -1417,6 +1506,28 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
     case UiScreen::Conversation:
       if (inside(x, y, 8, 221, 108, 63)) return UiAction::BackHome;
       if (inside(x, y, 124, 221, 108, 63)) return conversationActive_ ? UiAction::StopConversation : UiAction::AskAgain;
+      break;
+    case UiScreen::CompanionChoice:
+      if (inside(x, y, 10, 224, 105, 50)) return UiAction::ChoiceNo;
+      if (inside(x, y, 125, 224, 105, 50)) return UiAction::ChoiceYes;
+      break;
+    case UiScreen::GameMenu:
+      if (inside(x, y, 10, 168, 220, 48)) return UiAction::StartGame;
+      if (inside(x, y, 10, 224, 220, 50)) return UiAction::PrepareGameVoices;
+      break;
+    case UiScreen::ReflexGame:
+      if (gameInputEnabled_ && static_cast<int32_t>(touchStartedAt_ - gameTargetDrawnAt_) >= 0) {
+        for (uint8_t slot = 0; slot < 6; ++slot) {
+          if (inside(x, y, 10 + 76 * (slot % 3), 60 + 76 * (slot / 3), 65, 65)) {
+            return slot == gameTargetSlot_ ? UiAction::GameHit
+                : slot == gameTrapSlot_ ? UiAction::GameTrap : UiAction::GameMiss;
+          }
+        }
+      }
+      break;
+    case UiScreen::GameSummary:
+      if (inside(x, y, 10, 224, 104, 50)) return UiAction::ExitGame;
+      if (inside(x, y, 124, 224, 106, 50)) return UiAction::ReplayGame;
       break;
     case UiScreen::Error:
       if (inside(x, y, 10, 224, 220, 52)) return UiAction::BackHome;

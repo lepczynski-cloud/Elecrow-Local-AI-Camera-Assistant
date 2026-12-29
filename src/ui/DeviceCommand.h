@@ -56,3 +56,16 @@ bool isStopConversationIntent(const String& transcript);
 bool wantsDetailedReply(const String& transcript);
 // A short affirmative reply may accept a preceding offer to expand an answer.
 bool acceptsDetailOffer(const String& transcript, const String& previousAnswer);
+
+// Fixed, allow-listed conversational tools; never execute arbitrary model output.
+enum class CompanionIntent : uint8_t { None, Joke, Clock, Weather, Forecast, Game };
+CompanionIntent companionIntent(const String& transcript, const String& previousAnswer = String());
+String companionJoke(AssistantLanguage language, bool playful, uint32_t variant);
+
+enum class CompanionOffer : uint8_t { None, Joke, Clock, Weather, Game, More, KeepTalking };
+String companionOfferText(CompanionOffer offer, bool playful, uint32_t variant);
+String companionLastChanceText(CompanionOffer offer, uint32_t variant);
+
+enum class GameFeedback : uint8_t { Hit, Miss, Trap };
+String gameFeedbackText(GameFeedback feedback, bool playful, uint32_t variant);
+String gameEndText(uint8_t score, uint8_t rounds, bool playful, uint32_t variant);

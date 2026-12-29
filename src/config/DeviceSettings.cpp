@@ -5,6 +5,8 @@
 #include <esp_system.h>
 
 #include <cstdio>
+#include <cstdlib>
+#include <cmath>
 
 namespace {
 constexpr char kNamespace[] = "local-ai";
@@ -36,6 +38,30 @@ bool isSafeText(const String& value) {
 bool isSafeName(const String& value, const size_t maximumBytes) {
   return value.length() >= 1 && value.length() <= maximumBytes &&
          isSafeText(value);
+}
+
+bool isClockZone(const String& value) {
+  if (!value.length() || value.length() > 96) return false;
+  bool offset = false;
+  for (size_t i = 0; i < value.length(); ++i) {
+    if (value[i] >= '0' && value[i] <= '9') offset = true;
+    const char c = value[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') || c == '+' || c == '-' || c == ',' ||
+          c == '.' || c == '/' || c == ':' || c == '<' || c == '>')) return false;
+  }
+  return offset; // reject IANA names such as Europe/Warsaw (no tzdata on the device)
+}
+
+bool validCoordinate(const String& text, double limit) {
+  if (!text.length() || text.length() > 16) return false;
+  for (size_t i = 0; i < text.length(); ++i) {
+    const char c = text[i];
+    if (!((c >= '0' && c <= '9') || c == '.' || (i == 0 && c == '-'))) return false;
+  }
+  char* end = nullptr;
+  const double v = std::strtod(text.c_str(), &end);
+  return end && end != text.c_str() && *end == '\0' && std::isfinite(v) && v >= -limit && v <= limit;
 }
 
 bool isSafeDeviceId(const String& value) {
@@ -314,6 +340,20 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   const String savedPolishVoice = preferences.getString("tts_pl_voice", settings_.polishTtsVoice);
   settings_.polishTtsVoice = isSafeName(savedPolishVoice, 160) ? savedPolishVoice : String("default");
   settings_.eventRemarks = preferences.getBool("event_remarks", true);
+  settings_.conversationOffers = preferences.getBool("conv_offers", true);
+  const String savedZone = preferences.getString("clock_tz", settings_.clockTimezone);
+  if (isClockZone(savedZone)) settings_.clockTimezone = savedZone;
+  const String savedNtp = preferences.getString("clock_ntp", "");
+  if (savedNtp.length() <= 96 && (!savedNtp.length() || isSafeTlsHost(savedNtp))) settings_.clockNtpServer = savedNtp;
+  const String savedPlace = preferences.getString("weather_place", "");
+  const String savedLat = preferences.getString("weather_lat", "");
+  const String savedLon = preferences.getString("weather_lon", "");
+  if (isSafeName(savedPlace, 48) && validCoordinate(savedLat, 90.0) && validCoordinate(savedLon, 180.0)) {
+    settings_.weatherPlace = savedPlace;
+    settings_.weatherLatitude = savedLat;
+    settings_.weatherLongitude = savedLon;
+    settings_.weatherEnabled = preferences.getBool("weather_on", false);
+  }
   if (!normalizeModelList(preferences.getString("chat_favs", ""),
                           settings_.aiModel, settings_.chatFavorites)) {
     settings_.chatFavorites = settings_.aiModel;
@@ -422,6 +462,17 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   ok = preferences.putString("tts_pl_model", candidate.polishTtsModel) > 0 && ok;
   ok = preferences.putString("tts_pl_voice", candidate.polishTtsVoice) > 0 && ok;
   ok = preferences.putBool("event_remarks", candidate.eventRemarks) == 1 && ok;
+  ok = preferences.putBool("conv_offers", candidate.conversationOffers) == 1 && ok;
+  ok = preferences.putString("clock_tz", candidate.clockTimezone) > 0 && ok;
+  const auto saveOptional = [&](const char* key, const String& value) {
+    if (value.length()) ok = preferences.putString(key, value) > 0 && ok;
+    else if (preferences.isKey(key)) ok = preferences.remove(key) && ok;
+  };
+  saveOptional("clock_ntp", candidate.clockNtpServer);
+  saveOptional("weather_place", candidate.weatherPlace);
+  saveOptional("weather_lat", candidate.weatherLatitude);
+  saveOptional("weather_lon", candidate.weatherLongitude);
+  ok = preferences.putBool("weather_on", candidate.weatherEnabled) == 1 && ok;
   String chatList, visionList;
   normalizeModelList(candidate.chatFavorites, candidate.aiModel, chatList);
   normalizeModelList(candidate.visionFavorites, candidate.visionModel, visionList);
@@ -656,6 +707,18 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
       !isSafeName(candidate.neutralTtsVoice, 160) ||
       !isSafeName(candidate.polishTtsVoice, 160)) {
     error = "The TTS voice must contain 1 to 160 characters and no line breaks.";
+    return false;
+  }
+  if (!isClockZone(candidate.clockTimezone) || candidate.clockNtpServer.length() > 96 ||
+      (candidate.clockNtpServer.length() && !isSafeTlsHost(candidate.clockNtpServer))) {
+    error = "Use a POSIX clock timezone and an optional NTP hostname or IPv4 address.";
+    return false;
+  }
+  const bool anyWeatherLocation = candidate.weatherPlace.length() || candidate.weatherLatitude.length() || candidate.weatherLongitude.length();
+  if ((candidate.weatherEnabled || anyWeatherLocation) &&
+      (!isSafeName(candidate.weatherPlace, 48) || !validCoordinate(candidate.weatherLatitude, 90.0) ||
+       !validCoordinate(candidate.weatherLongitude, 180.0))) {
+    error = "Weather needs a place label and decimal latitude (-90..90) and longitude (-180..180). Clear all three fields if not needed.";
     return false;
   }
   if (candidate.playfulVoiceInstructions.length() > app_config::MAX_VOICE_STYLE_BYTES ||

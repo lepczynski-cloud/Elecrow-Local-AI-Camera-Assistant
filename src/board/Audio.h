@@ -56,6 +56,9 @@ class Audio {
                             void* callbackContext, bool& interrupted);
   bool playWav(uint8_t* wav, size_t size, String& error);
   bool playTestTone(String& error);
+  // Short local game cues, generated without Wi-Fi or TTS.
+  bool playGameCue(bool success, String& error, AudioCancelCallback cancelCallback,
+                   void* context, bool& interrupted);
 
   void setVolume(uint8_t percent) { volumePercent_ = percent > 100 ? 100 : percent; }
   uint8_t volume() const { return volumePercent_; }

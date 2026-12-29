@@ -367,6 +367,15 @@ void ConfigPortal::handleSave() {
   candidate.polishTtsVoice = server_.arg("tts_pl_voice");
   candidate.polishTtsVoice.trim();
   candidate.eventRemarks = server_.hasArg("event_remarks");
+  if (server_.hasArg("companion_settings")) {
+    candidate.conversationOffers = server_.hasArg("conv_offers");
+    candidate.clockTimezone = server_.arg("clock_tz"); candidate.clockTimezone.trim();
+    candidate.clockNtpServer = server_.arg("clock_ntp"); candidate.clockNtpServer.trim();
+    candidate.weatherEnabled = server_.hasArg("weather_on");
+    candidate.weatherPlace = server_.arg("weather_place"); candidate.weatherPlace.trim();
+    candidate.weatherLatitude = server_.arg("weather_lat"); candidate.weatherLatitude.trim();
+    candidate.weatherLongitude = server_.arg("weather_lon"); candidate.weatherLongitude.trim();
+  }
   candidate.chatFavorites = server_.arg("chat_favs");
   candidate.visionFavorites = server_.arg("vision_favs");
   candidate.assistantLanguage =
@@ -668,6 +677,25 @@ String ConfigPortal::renderSettings(const String& notice) const {
             "</option>";
   }
   body += F("</select>");
+
+  body += F("<h2>Vivi interactions, clock and weather</h2><input type='hidden' name='companion_settings' value='1'>");
+  body += String("<label class='check'><input type='checkbox' name='conv_offers' value='1'") +
+          (settings.conversationOffers ? " checked" : "") +
+          ">Occasional English Vivi Yes/No offers and up to two idle nudges</label>";
+  body += F("<label for='clock_tz'>Clock timezone (POSIX)</label>");
+  body += "<input id='clock_tz' name='clock_tz' maxlength='96' required value='" + htmlEscape(settings.clockTimezone) + "'>";
+  body += F("<label for='clock_ntp'>Optional NTP host (LAN or public)</label>");
+  body += "<input id='clock_ntp' name='clock_ntp' maxlength='96' value='" + htmlEscape(settings.clockNtpServer) + "' placeholder='Blank: use LocalAI HTTP Date'>";
+  body += F("<p class='muted'>Default clock zone is Poland (CET/CEST with summer time). The clock can use the configured local server HTTP Date; if unavailable, optionally use a LAN NTP host or pool.ntp.org. The latter requires internet. No clock is invented when synchronization fails.</p>");
+  body += String("<label class='check'><input type='checkbox' name='weather_on' value='1'") +
+          (settings.weatherEnabled ? " checked" : "") + ">Allow current weather from Open-Meteo (HTTPS; internet required)</label>";
+  body += F("<label for='weather_place'>Weather location label</label>");
+  body += "<input id='weather_place' name='weather_place' maxlength='48' value='" + htmlEscape(settings.weatherPlace) + "' placeholder='e.g. Poznan'>";
+  body += F("<label for='weather_lat'>Latitude (decimal)</label>");
+  body += "<input id='weather_lat' name='weather_lat' maxlength='16' inputmode='decimal' value='" + htmlEscape(settings.weatherLatitude) + "' placeholder='e.g. 52.4064'>";
+  body += F("<label for='weather_lon'>Longitude (decimal)</label>");
+  body += "<input id='weather_lon' name='weather_lon' maxlength='16' inputmode='decimal' value='" + htmlEscape(settings.weatherLongitude) + "' placeholder='e.g. 16.9252'>";
+  body += F("<p class='muted'>Only configured coordinates are sent to Open-Meteo, on an accepted weather request. No audio, images, prompts, location lookup or LocalAI key are sent. Current conditions only; free API for non-commercial use. Keep disabled for a LAN-only device.</p>");
 
   body += F("<h2>Temporary setup access point</h2><p class='muted'>The AP is normally off. Open it from Home or by holding BOOT for five seconds. It closes after five minutes, or immediately after an upward swipe on the device.</p>");
   body += F("<label for='setup_ap_ssid'>AP name</label>");

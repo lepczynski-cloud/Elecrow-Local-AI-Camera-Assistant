@@ -549,6 +549,25 @@ bool Audio::playTestTone(String& error) {
   return playWav(wav.data(), wav.size(), error);
 }
 
+bool Audio::playGameCue(bool success, String& error, AudioCancelCallback cancelCallback,
+                        void* context, bool& interrupted) {
+  constexpr size_t frames = app_config::AUDIO_SAMPLE_RATE * 110U / 1000U;
+  OwnedBuffer wav;
+  auto* bytes = static_cast<uint8_t*>(heap_caps_malloc(kWavHeaderBytes + frames * 2U,
+      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!bytes) bytes = static_cast<uint8_t*>(std::malloc(kWavHeaderBytes + frames * 2U));
+  if (!bytes) { error = "Not enough memory for game cue."; return false; }
+  wav.reset(bytes, kWavHeaderBytes + frames * 2U);
+  writePcm16WavHeader(bytes, frames * 2U);
+  const float frequency = success ? 880.0F : 330.0F;
+  for (size_t i = 0; i < frames; ++i) {
+    const float fade = std::min(1.0F, std::min(i / 150.0F, (frames - 1U - i) / 150.0F));
+    const int16_t sample = static_cast<int16_t>(7000.0F * fade * sinf(6.2831853F * frequency * i / app_config::AUDIO_SAMPLE_RATE));
+    writeLe16(bytes + kWavHeaderBytes + i * 2U, static_cast<uint16_t>(sample));
+  }
+  return playWavInterruptible(wav.data(), wav.size(), error, cancelCallback, context, interrupted);
+}
+
 bool Audio::playWav(uint8_t* wav, const size_t size, String& error) {
   bool interrupted = false;
   return playWavInterruptible(wav, size, error, nullptr, nullptr, interrupted);

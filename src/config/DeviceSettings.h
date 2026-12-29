@@ -74,6 +74,13 @@ struct DeviceSettings {
   String polishTtsModel = "piper-pl-gosia-medium-crispasr";
   String polishTtsVoice = "default";  // Use the Polish model's own speaker
   bool eventRemarks = true;  // Boot introduction and optional Playful UI remarks
+  bool conversationOffers = true; // English Vivi touch choices and bounded idle nudges
+  String clockTimezone = "CET-1CEST,M3.5.0,M10.5.0/3"; // Poland, including DST
+  String clockNtpServer; // optional LAN or public NTP host, blank = server HTTP Date
+  bool weatherEnabled = false; // explicit opt-in; coordinates go to Open-Meteo
+  String weatherPlace;
+  String weatherLatitude;
+  String weatherLongitude;
   String chatFavorites;   // canonical comma-separated IDs, includes selected model
   String visionFavorites;
   const String& ttsModelForLanguage(bool polish) const {

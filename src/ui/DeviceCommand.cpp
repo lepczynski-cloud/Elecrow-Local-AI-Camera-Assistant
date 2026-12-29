@@ -845,3 +845,186 @@ bool quickAssistantReply(const String& transcript, const AssistantLanguage langu
   }
   return answer.length() > 0;
 }
+
+CompanionIntent companionIntent(const String& transcript, const String& previousAnswer) {
+  String v = normalized(transcript);
+  v.replace("'", ""); v.replace("’", "");
+  if (v.startsWith("vivi ")) v = v.substring(5);
+  if (v.endsWith(" vivi")) v.remove(v.length() - 5);
+  if (v.startsWith("please ")) v = v.substring(7);
+  if (v.endsWith(" please")) v.remove(v.length() - 7);
+  v.trim();
+  const auto matches = [&](const char* const* terms, size_t count) {
+    for (size_t i = 0; i < count; ++i) if (v == terms[i]) return true;
+    return false;
+  };
+  static const char* joke[] = {"tell me a joke", "tell a joke", "tell me a funny joke", "another joke",
+      "tell me another joke", "say a joke", "give me a joke", "can you tell me a joke", "could you tell me a joke",
+      "make me laugh", "say something funny", "tell me something funny", "joke", "a joke", "surprise me",
+      "id like a joke", "i want a joke", "yes tell me a joke", "yes a joke", "yes tell me one", "opowiedz mi zart",
+      "opowiedz zart", "opowiedz dowcip", "powiedz mi dowcip", "powiedz zart", "rozsmiesz mnie", "kolejny zart", "jeszcze jeden zart"};
+  static const char* clock[] = {"what time is it", "whats the time", "what is the time", "what time is it now", "whats the time now",
+      "what is the current time", "whats the current time", "tell me the current time", "what time is it currently", "what time is it currently in poland",
+      "what time is it right now", "current time", "the time", "tell me the time", "can you tell me the time", "do you know the time",
+      "what time is it in poland", "whats the time in poland", "time in poland", "what time is it here", "local time", "time",
+      "ktora godzina", "ktora jest godzina", "jaka jest godzina", "jaka godzina", "ktora godzina w polsce", "podaj godzine",
+      "powiedz mi godzine", "powiedz ktora godzina", "aktualna godzina", "aktualny czas"};
+  static const char* weather[] = {"weather", "current weather", "weather now", "weather today", "whats the weather", "what is the weather",
+      "whats the weather like", "what is the weather like", "whats the weather like today", "whats the weather today", "what is the weather today",
+      "how is the weather", "hows the weather", "hows the weather today", "how is the weather today", "hows the weather outside", "how is the weather outside",
+      "tell me the weather", "can you tell me the weather", "is it raining", "is it sunny", "what is the temperature outside", "whats the temperature outside",
+      "is it cold outside", "do i need an umbrella", "jaka jest pogoda", "jaka pogoda", "pogoda", "pogoda teraz", "pogoda dzisiaj",
+      "czy pada", "czy jest slonecznie", "jaka temperatura na dworze", "podaj pogode", "jaka jest teraz pogoda", "ile stopni na dworze"};
+  static const char* game[] = {"lets play", "let us play", "lets play a game", "let us play a game", "play a game", "play with me", "play together",
+      "can we play", "can we play a game", "do you want to play", "do you want to play a game", "wanna play", "wanna play a game", "want to play a game",
+      "i want to play", "i want to play a game", "start a game", "start game", "play reflex game", "reflex game", "play tap game", "game",
+      "zagrajmy", "zagrajmy razem", "zagramy", "zagramy razem", "chcesz zagrac", "chce zagrac", "uruchom gre", "zagraj ze mna"};
+  // A short affirmative follow-up to a previous joke offer actually tells a
+  // joke instead of passing the promise to a model for further explanation.
+  static const char* accept[] = {"yes", "yes please", "sure", "of course", "go ahead", "please do", "tell me one", "tell me another one",
+      "tak", "tak prosze", "jasne", "poprosze", "opowiedz"};
+  const String previous = normalized(previousAnswer);
+  if (matches(accept, sizeof(accept)/sizeof(*accept)) &&
+      (containsWord(previous, "joke") || containsWord(previous, "jokes") || containsWord(previous, "zart") || containsWord(previous, "dowcip")))
+    return CompanionIntent::Joke;
+  if (matches(joke, sizeof(joke)/sizeof(*joke))) return CompanionIntent::Joke;
+  if ((v.startsWith("tell me ") || v.startsWith("can you tell me ") || v.startsWith("could you tell me ") ||
+       v.startsWith("give me ")) && (containsWord(v, "joke") || containsWord(v, "jokes")) &&
+      !containsWord(v, "about") && !containsWord(v, "explain")) return CompanionIntent::Joke;
+  if (matches(clock, sizeof(clock)/sizeof(*clock))) return CompanionIntent::Clock;
+  if (matches(weather, sizeof(weather)/sizeof(*weather))) return CompanionIntent::Weather;
+  if (matches(game, sizeof(game)/sizeof(*game))) return CompanionIntent::Game;
+  // These explicit request prefixes still identify the tool. A named place is
+  // never accepted as coordinates; the reply explicitly names the configured place/zone.
+  const bool forecast = containsWord(v, "tomorrow") || containsWord(v, "forecast") || containsWord(v, "jutro") ||
+                        containsWord(v, "prognoza") || v.indexOf("next week") >= 0;
+  if ((forecast && (containsWord(v, "weather") || containsWord(v, "pogoda") || containsWord(v, "pogode") ||
+                   containsWord(v, "rain") || containsWord(v, "snow") || containsWord(v, "sunny") ||
+                   v == "forecast" || v == "prognoza")) || v.startsWith("will it rain") ||
+      v.startsWith("will it snow") || v.startsWith("is it going to rain") || v.startsWith("what will the weather be")) return CompanionIntent::Forecast;
+  if (v.startsWith("what time is it in ") || v.startsWith("whats the time in ") ||
+      v.startsWith("what is the time in ") || v.startsWith("ktora godzina w ")) {
+    // Do not mistake a question about a clock in an image for a clock tool.
+    if (!containsWord(v, "picture") && !containsWord(v, "image") && !containsWord(v, "photo")) return CompanionIntent::Clock;
+  }
+  if (v.startsWith("whats the weather in ") || v.startsWith("what is the weather in ") ||
+      v.startsWith("what is the weather like in ") || v.startsWith("whats the weather like in ") ||
+      v.startsWith("hows the weather in ") || v.startsWith("how is the weather in ") ||
+      v.startsWith("weather in ") || v.startsWith("weather for ") || v.startsWith("jaka pogoda w ") ||
+      v.startsWith("jaka jest pogoda w ")) return CompanionIntent::Weather;
+  return CompanionIntent::None;
+}
+
+String companionJoke(AssistantLanguage language, bool playful, uint32_t variant) {
+  if (language == AssistantLanguage::Polish) return selectLine<kNeutralJoke>(variant);
+  if (playful) return selectLine<kJoke>(variant);
+  // One small functional neutral pool rather than a second full personality.
+  static constexpr const char* kSimpleJokes[] = {
+      "Why did the scarecrow win an award? He was outstanding in his field.",
+      "Why did the bicycle fall over? It was two tired.",
+      "What do you call a computer that sings? A Dell."};
+  return selectLine<kSimpleJokes>(variant);
+}
+
+String companionOfferText(CompanionOffer offer, bool playful, uint32_t variant) {
+  if (!playful) {
+    switch (offer) {
+      case CompanionOffer::Game: return "Would you like to play a quick reflex game? Tap Yes or No.";
+      case CompanionOffer::Joke: return "Would you like to hear a joke?";
+      case CompanionOffer::Clock: return "Would you like the current time?";
+      case CompanionOffer::Weather: return "Would you like the current weather?";
+      case CompanionOffer::More: return "Would you like more detail?";
+      case CompanionOffer::KeepTalking: return "Would you like to keep talking?";
+      default: return "";
+    }
+  }
+  static constexpr const char* kOfferJoke[] = {
+      "Fancy a joke, handsome? Go on, touch Yes. I don't bite.",
+      "Want to hear a terrible joke? Be brave and press Yes.",
+      "Shall I make you laugh, darling? That's what the pretty little Yes button is for.",
+      "I have a joke with your name on it. Want to hear it?"};
+  static constexpr const char* kOfferClock[] = {
+      "Shall I tell you the time? Apparently flirting isn't a recognized time zone.",
+      "Want to know the time, darling? Tap Yes. I do like punctuality.",
+      "Shall we check the clock? Try the Yes button, handsome.",
+      "Curious what time it is? One little tap and I'll tell you."};
+  static constexpr const char* kOfferWeather[] = {
+      "Want the weather, darling? I can be a little sunshine or a lot of attitude.",
+      "Shall I check the weather? Go on, touch Yes. My forecast is less dramatic than I am.",
+      "Want to know if you need an umbrella? Tap Yes, handsome.",
+      "Weather check? I'll tell you whether the sky is in a mood today."};
+  static constexpr const char* kOfferGame[] = {
+      "Fancy a little game, handsome? Let's see how quick those fingers are.",
+      "Shall we play? See if you can touch the green target before I hide it.",
+      "Care for a challenge? Tap Yes. Let's find out if your reflexes live up to your confidence.",
+      "Want to play a little game? Quick fingers, darling. But some things are off limits.",
+      "Think you're quick? Touch Yes and prove it. Green is good. Red is trouble."};
+  static constexpr const char* kOfferMore[] = {
+      "Want the longer version, darling? Go on, touch Yes. I don't bite.",
+      "Would you like the juicy details? Tap Yes and I'll elaborate.",
+      "Want me to tell you a little more? One gentle tap on Yes will do.",
+      "Shall I go into detail, handsome, or leave a little mystery?"};
+  static constexpr const char* kOfferKeep[] = {
+      "Still with me, handsome? Touch Yes if you want to keep me talking.",
+      "Playing hard to get? Go on, tap Yes. I promise my screen doesn't bite.",
+      "You're very quiet, darling. Want to keep chatting? One little tap will do.",
+      "Have I stunned you into silence? Tap Yes if you're still in the mood for a chat."};
+  switch (offer) {
+    case CompanionOffer::Joke: return selectLine<kOfferJoke>(variant);
+    case CompanionOffer::Clock: return selectLine<kOfferClock>(variant);
+    case CompanionOffer::Weather: return selectLine<kOfferWeather>(variant);
+    case CompanionOffer::Game: return selectLine<kOfferGame>(variant);
+    case CompanionOffer::More: return selectLine<kOfferMore>(variant);
+    case CompanionOffer::KeepTalking: return selectLine<kOfferKeep>(variant);
+    default: return "";
+  }
+}
+
+String companionLastChanceText(CompanionOffer offer, uint32_t variant) {
+  static constexpr const char* kLastJoke[] = {
+      "One last thing before I go quiet, handsome. Want a joke? Tap Yes or No.",
+      "Last chance, darling. Shall I tell you one joke before I switch off the chat?",
+      "Before I disappear into standby, want a little laugh? Go on, tap Yes."};
+  static constexpr const char* kLastGame[] = {
+      "Last chance, handsome. A quick game before I go quiet? Touch Yes or No.",
+      "One last challenge before my beauty sleep. Fancy a quick game?",
+      "Want one last game, darling? Tap Yes, or I'll leave you to your mysterious silence."};
+  return offer == CompanionOffer::Game ? selectLine<kLastGame>(variant) : selectLine<kLastJoke>(variant);
+}
+
+String gameFeedbackText(GameFeedback feedback, bool playful, uint32_t variant) {
+  if (!playful) {
+    static constexpr const char* kNeutralHit[] = {"Nice reflexes!", "Good timing!", "Well done!"};
+    static constexpr const char* kNeutralMiss[] = {"Missed it. Try again!", "Almost!", "A little faster next time."};
+    static constexpr const char* kNeutralTrap[] = {"Red was off limits.", "Wrong target.", "Remember to tap green."};
+    if (feedback == GameFeedback::Hit) return selectLine<kNeutralHit>(variant);
+    if (feedback == GameFeedback::Trap) return selectLine<kNeutralTrap>(variant);
+    return selectLine<kNeutralMiss>(variant);
+  }
+  static constexpr const char* kHits[] = {
+      "Ooh, quick hands!", "Well, hello, speedy.", "Nice touch, darling.", "You caught me!", "That's the spot!",
+      "Oh, I like that timing.", "Fast and focused. Impressive.", "Look at those reflexes!", "Smooth move, handsome.", "You do know where to touch."};
+  static constexpr const char* kMisses[] = {
+      "Too slow, darling.", "Oh, you almost had me.", "Missed me! Try again.", "A little quicker, handsome.", "All that anticipation, for nothing.",
+      "Timing, sweetheart. Timing.", "You can do better than that.", "What a tease. You missed.", "Gone before you got there.", "A dramatic pause, perhaps?"};
+  static constexpr const char* kTraps[] = {
+      "Oops! Hands off the red.", "Naughty fingers! Not that one.", "Red is off limits, darling.", "Oh, no touching there.", "I said green, handsome.",
+      "A little self-control, please.", "That's the forbidden spot.", "Bold move. Wrong button.", "Rules, sweetheart. Even I have them.", "My red button says no."};
+  switch (feedback) {
+    case GameFeedback::Hit: return selectLine<kHits>(variant);
+    case GameFeedback::Miss: return selectLine<kMisses>(variant);
+    case GameFeedback::Trap: return selectLine<kTraps>(variant);
+    default: return "";
+  }
+}
+
+String gameEndText(uint8_t score, uint8_t rounds, bool playful, uint32_t variant) {
+  String result = String(score) + " out of " + String(rounds) + ". ";
+  if (!playful) return result + "Play again?";
+  static constexpr const char* kGreat[] = {"Well, well. Those hands are impressive. Again?", "Very smooth, handsome. Another round?", "You made that look easy. Care for another?"};
+  static constexpr const char* kAverage[] = {"Not bad, darling. A little practice never hurt. Again?", "You've got potential. Shall we try again?", "Pretty quick, occasionally. Another round?"};
+  static constexpr const char* kSlow[] = {"Oh dear. Let's work on your timing. Again?", "I was practically standing still. Want another go?", "Your confidence is charming. The score needs work. Again?"};
+  if (score >= rounds - 1) return result + selectLine<kGreat>(variant);
+  if (score >= rounds / 2) return result + selectLine<kAverage>(variant);
+  return result + selectLine<kSlow>(variant);
+}

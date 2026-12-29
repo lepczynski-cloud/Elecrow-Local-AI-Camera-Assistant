@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "Crypto.h"
+#include "LocalFacts.h"
 #include "app_config.h"
 
 namespace {
@@ -1090,6 +1091,8 @@ bool LocalAiClient::directStringRequest(
     error = "Cannot prepare the LocalAI request.";
     return false;
   }
+  const char* dateHeaders[] = {"Date"};
+  http.collectHeaders(dateHeaders, 1);
   http.addHeader("Accept", "application/json");
   http.addHeader("Connection", "close");
   http.addHeader("X-Firmware-Version", app_config::FIRMWARE_VERSION);
@@ -1124,6 +1127,10 @@ bool LocalAiClient::directStringRequest(
     return false;
   }
 
+  // Direct LocalAI uses a trusted LAN HTTP server. Its Date header provides
+  // the host's UTC clock without an external NTP request or a second container.
+  if (!settings_.clockNtpServer.length() || !local_facts::clockValid())
+    local_facts::acceptHttpDate(http.header("Date"));
   const int declaredSize = http.getSize();
   if (declaredSize == 0) {
     responseBody = "";

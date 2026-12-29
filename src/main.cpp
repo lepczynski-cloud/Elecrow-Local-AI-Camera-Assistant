@@ -6,6 +6,8 @@
 #include <freertos/task.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <ctime>
 #include <utility>
 
 #include "app_config.h"
@@ -19,7 +21,9 @@
 #include "hardware/BoardTouch.h"
 #include "hardware/BootGuard.h"
 #include "net/LocalAiClient.h"
+#include "net/LocalFacts.h"
 #include "ui/DeviceCommand.h"
+#include "ui/QuickTouchGame.h"
 
 // Camera, TLS, JSON, audio and the touch UI are serialized in loopTask. The
 // larger stack avoids the stack-corruption risk observed in early camera builds.
@@ -43,6 +47,23 @@ String lastChatError;
 String previousConversationUser;
 String previousConversationAnswer;
 uint8_t turnsUntilInvitation = 3;
+bool lastTurnWasInference = false;
+// A touch-only confirmation has an explicit local intent, never arbitrary LLM output.
+CompanionOffer pendingChoice = CompanionOffer::None;
+bool choiceFromIdle = false;
+bool choiceSpeaking = false;
+UiAction deferredChoiceAction = UiAction::None;
+uint32_t choiceExpiresAt = 0;
+uint8_t idleNudges = 0;
+constexpr uint32_t kChoiceTimeoutMs = 15000U;
+
+QuickTouchGame reflexGame;
+struct GameVoiceClip { OwnedBuffer wav; String line; };
+GameVoiceClip gameVoices[6]; // two per Hit/Miss/Trap, RAM only
+uint8_t gameVoiceCursor[3] = {0, 0, 0};
+bool gameExitRequested = false;
+constexpr size_t kGameClipMaxBytes = 256U * 1024U;
+constexpr size_t kGameCacheHeadroom = 3U * 1024U * 1024U;
 
 bool settingsReady = false;
 bool clientReady = false;
@@ -243,10 +264,23 @@ void clearPendingCapture() {
   lastCaptureCountdown = 255;
 }
 
+bool isGameScreen() {
+  const UiScreen screen = display.screen();
+  return screen == UiScreen::GameMenu || screen == UiScreen::ReflexGame || screen == UiScreen::GameSummary;
+}
+
+void clearGameState() {
+  reflexGame.reset();
+  for (auto& clip : gameVoices) { clip.wav.reset(); clip.line = ""; }
+  gameVoiceCursor[0] = gameVoiceCursor[1] = gameVoiceCursor[2] = 0;
+  gameExitRequested = false;
+}
+
 void clearConversationContext() {
   previousConversationUser = "";
   previousConversationAnswer = "";
-  turnsUntilInvitation = static_cast<uint8_t>(2U + esp_random() % 3U);
+  turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
+  lastTurnWasInference = false;
 }
 
 void stopVoiceSession() {
@@ -255,12 +289,18 @@ void stopVoiceSession() {
   voiceListenScheduled = false;
   voiceListenAt = 0;
   unclearTranscripts = 0;
+  idleNudges = 0;
+  pendingChoice = CompanionOffer::None;
+  deferredChoiceAction = UiAction::None;
+  choiceFromIdle = choiceSpeaking = false;
+  choiceExpiresAt = 0;
   audio.cancelMicrophone();
 }
 
 void showHome() {
   updateServiceStateFromRuntime();
   stopVoiceSession();
+  clearGameState();
   previewEnabled = false;
   clearPendingCapture();
   display.showHome(services, settingsStore.current().deviceName);
@@ -284,6 +324,7 @@ void runConfigPortal(const String& reason) {
   busy = true;
   previewEnabled = false;
   stopVoiceSession();
+  clearGameState();
   camera.end();
   boardPower.setSpeakerMuted(true);
 
@@ -359,6 +400,7 @@ bool connectWifi(const bool showProgress) {
 
   Serial.printf("[wifi] connected, IP=%s, RSSI=%d dBm\n",
                 WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  local_facts::configureClock(settings);
   return true;
 }
 
@@ -478,11 +520,20 @@ bool speechCancelCallback(void*) {
   display.tick();
   UiAction action = UiAction::None;
   if (display.consumeAnyTouch(&action)) {
+    if (choiceSpeaking) {
+      if (action == UiAction::ChoiceYes || action == UiAction::ChoiceNo ||
+          action == UiAction::Back || action == UiAction::BackHome) {
+        deferredChoiceAction = action;
+        return true;
+      }
+      return false;
+    }
     speechBackRequested = action == UiAction::Back || action == UiAction::BackHome;
     return true;
   }
   if (digitalRead(board::ACTION_BUTTON) == LOW) {
     buttonConsumedByBlockingOperation = true;
+    if (choiceSpeaking) deferredChoiceAction = UiAction::Back;
     return true;
   }
   return false;
@@ -681,6 +732,11 @@ void scheduleNextVoiceListen(const uint32_t delayMs =
   display.setConversationStatus("Next question soon", true);
 }
 
+// Implemented after the local/LLM response helpers below.
+bool maybeOfferChoice();
+void offerChoice(CompanionOffer offer, bool idle);
+void openGame();
+void finishIdleVoiceSession();
 void completeVoiceTurn(const bool interrupted, const bool speechOk) {
   // A tap/BOOT while talking is a request to take the conversational turn.
   // Wait briefly for BOOT release, then acknowledge before opening the mic.
@@ -714,7 +770,7 @@ void completeVoiceTurn(const bool interrupted, const bool speechOk) {
   noteInteraction();
   if (voiceSessionActive && settingsStore.current().continuousConversation &&
       !interrupted && speechOk) {
-    scheduleNextVoiceListen();
+    if (!maybeOfferChoice()) scheduleNextVoiceListen();
   } else {
     stopVoiceSession();
     display.setConversationStatus(interrupted ? "Mic off | Speech stopped"
@@ -731,7 +787,10 @@ void presentAssistantResponse(const AssistantResponse& response,
       static_cast<unsigned>(response.transcript.length()));
   lastConversationKind = kind;
   const bool isVoice = kind == ConversationKind::Voice;
-  if (isVoice) rememberConversation(response.transcript, response.text);
+  if (isVoice) {
+    rememberConversation(response.transcript, response.text);
+    lastTurnWasInference = true;
+  }
   // Never wait for TTS generation or playback before displaying the answer.
   const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(response.transcript, response.text,
@@ -753,6 +812,7 @@ void presentAssistantResponse(const AssistantResponse& response,
 
 void presentLocalVoiceResult(const String& transcript, const String& answer) {
   lastConversationKind = ConversationKind::Voice;
+  lastTurnWasInference = false;
   rememberConversation(transcript, answer);
   const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
   display.showConversation(transcript, answer, "Ask again", "On-device reply");
@@ -768,6 +828,7 @@ void enterStandby() {
   resetLensState();
   Serial.println("[standby] entering low-activity display mode");
   stopVoiceSession();
+  clearGameState();
   previewEnabled = false;
   clearPendingCapture();
   camera.end();
@@ -833,16 +894,9 @@ void runAssistantQuery(const String& imageId, const String& transcript,
                                   ? app_config::VOICE_WITH_VISION_PROMPT
                                   : app_config::VISION_PROMPT)
                            : detailed ? app_config::VOICE_DETAIL_PROMPT : app_config::VOICE_PROMPT;
-  if (playfulEnglish()) {
-    prompt += app_config::PLAYFUL_PROMPT;
-    if (voiceTextTurn && !detailed) {
-      if (turnsUntilInvitation > 0U) --turnsUntilInvitation;
-      if (turnsUntilInvitation == 0U) {
-        prompt += app_config::VOICE_INVITATION_PROMPT;
-        turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
-      }
-    }
-  }
+  if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
+  if (voiceTextTurn) prompt += " Give the requested answer now. Do not promise to tell a joke later, "
+      "offer an action, or invent an interactive game or confirmation. The device controls its own invitations.";
   if (polishLanguage()) prompt += " Odpowiadaj naturalnie i neutralnie, bez flirtu. Mów o sobie w rodzaju żeńskim, gdy to naturalne.";
   AssistantResponse response;
   String error;
@@ -1019,6 +1073,7 @@ void startVoiceConversation(const bool playGreeting) {
   voiceSessionActive = true;
   voiceListenScheduled = false;
   unclearTranscripts = 0;
+  idleNudges = 0;
   lastConversationKind = ConversationKind::Voice;
   if (playGreeting) {
     const String greeting = greetingText();
@@ -1054,14 +1109,308 @@ void finishVoiceSession(const String& message = "") {
 }
 
 void finishIdleVoiceSession() {
-  // I2S is closed before the goodbye. Do not schedule another capture and
-  // do not replace the answer with the idle announcement.
+  // The confirmation screens have no microphone, and the final goodbye must
+  // never reopen it. Restore the last answer rather than replacing it.
+  const String lastUser = previousConversationUser;
+  const String lastAnswer = previousConversationAnswer;
+  const String farewell = idleFarewell();
+  const bool wasChoice = display.screen() == UiScreen::CompanionChoice;
   stopVoiceSession();
+  busy = true;
+  if (wasChoice) display.showConversation(lastUser, lastAnswer.length() ? lastAnswer : farewell, "Ask again", "Mic off | I'm nearby");
   display.setConversationStatus("Mic off | I'm nearby", false);
   bool interrupted = false;
-  const bool speechOk = speakText(idleFarewell(), interrupted);
+  const bool speechOk = speakText(farewell, interrupted);
+  if (interrupted && speechBackRequested) { busy = false; showHome(); return; }
   display.setConversationStatus(speechOk ? "Mic off | I'm nearby" : "Mic off | TTS check", false);
   busy = false;
+  noteInteraction();
+}
+
+// All new interactions are allow-listed and independent of model output.
+// No microphone is active while a touch choice, game or game voice cache is open.
+String companionLocalAnswer(CompanionIntent intent) {
+  const DeviceSettings& settings = settingsStore.current();
+  switch (intent) {
+    case CompanionIntent::Joke:
+      return companionJoke(settings.assistantLanguage, playfulEnglish(), esp_random());
+    case CompanionIntent::Clock:
+    case CompanionIntent::Weather:
+      if (!local_facts::clockValid() && clientReady && WiFi.status() == WL_CONNECTED) {
+        display.setConversationStatus("Synchronizing clock...", voiceSessionActive);
+        refreshGateway(false);
+      }
+      if (intent == CompanionIntent::Clock) return local_facts::timeReply(settings, playfulEnglish());
+      display.setConversationStatus("Checking weather...", voiceSessionActive);
+      return local_facts::weatherReply(settings, playfulEnglish());
+    case CompanionIntent::Forecast:
+      return polishLanguage() ? String("Na razie znam tylko aktualną pogodę dla ustawionej lokalizacji, nie prognozę.") :
+          String("I can check current weather for the configured location, not a future forecast. I'm witty, not psychic.");
+    default: return "";
+  }
+}
+
+void offerChoice(CompanionOffer offer, bool idle) {
+  if (!voiceSessionActive || offer == CompanionOffer::None) return;
+  voiceListenScheduled = false;
+  audio.cancelMicrophone();
+  pendingChoice = offer;
+  choiceFromIdle = idle;
+  deferredChoiceAction = UiAction::None;
+  busy = true;
+  const bool lastChance = idle && idleNudges >= 2;
+  String question = (polishLanguage() && offer == CompanionOffer::Game)
+      ? String("Chcesz zagrać w krótką grę zręcznościową po angielsku? Dotknij Yes lub No.")
+      : lastChance ? companionLastChanceText(offer, esp_random())
+                   : companionOfferText(offer, playfulEnglish(), esp_random());
+  display.showCompanionChoice(lastChance ? "LAST CHANCE" : idle ? "STILL HERE?" : "VIVI ASKS", question);
+  choiceSpeaking = true;
+  bool interrupted = false;
+  speakText(question, interrupted);
+  choiceSpeaking = false;
+  // Timer starts after speech. A Yes/No received during speech is retained and
+  // handled by the main loop, not swallowed as a generic interruption.
+  choiceExpiresAt = millis() + kChoiceTimeoutMs;
+  busy = false;
+  noteInteraction();
+}
+
+bool maybeOfferChoice() {
+  if (!playfulEnglish() || !settingsStore.current().conversationOffers ||
+      !settingsStore.current().continuousConversation || !voiceSessionActive) return false;
+  if (turnsUntilInvitation > 0) --turnsUntilInvitation;
+  if (turnsUntilInvitation > 0) return false;
+  turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
+  CompanionOffer choices[5] = {CompanionOffer::Joke, CompanionOffer::Game, CompanionOffer::Clock};
+  size_t count = 3;
+  if (settingsStore.current().weatherEnabled) choices[count++] = CompanionOffer::Weather;
+  if (lastTurnWasInference) choices[count++] = CompanionOffer::More;
+  offerChoice(choices[esp_random() % count], false);
+  return true;
+}
+
+void restoreConversationForChoice() {
+  display.showConversation(previousConversationUser,
+      previousConversationAnswer.length() ? previousConversationAnswer : greetingText(),
+      "Ask again", "Mic off | Your turn");
+}
+
+void handleCompanionChoice(bool accepted, bool expired = false) {
+  if (pendingChoice == CompanionOffer::None || display.screen() != UiScreen::CompanionChoice) return;
+  const CompanionOffer offer = pendingChoice;
+  const bool idle = choiceFromIdle;
+  pendingChoice = CompanionOffer::None;
+  deferredChoiceAction = UiAction::None;
+  choiceFromIdle = false;
+  if (!accepted) {
+    if (idle) {
+      if (expired && idleNudges < 2) {
+        ++idleNudges;
+        const CompanionOffer last = esp_random() % 2U ? CompanionOffer::Joke : CompanionOffer::Game;
+        offerChoice(last, true);
+      } else {
+        finishIdleVoiceSession();
+      }
+      return;
+    }
+    // Refusing a conversational suggestion is not refusing the whole session.
+    restoreConversationForChoice();
+    busy = false;
+    if (settingsStore.current().continuousConversation) scheduleNextVoiceListen(200U);
+    else { stopVoiceSession(); display.setConversationStatus("Mic off | Ask again", false); }
+    return;
+  }
+  idleNudges = 0;
+  turnsUntilInvitation = static_cast<uint8_t>(3U + esp_random() % 3U);
+  if (offer == CompanionOffer::Game) { openGame(); return; }
+  restoreConversationForChoice();
+  if (offer == CompanionOffer::KeepTalking) {
+    busy = false;
+    scheduleNextVoiceListen(200U);
+    return;
+  }
+  if (offer == CompanionOffer::More) {
+    runAssistantQuery("", "Tell me more", ConversationKind::Voice);
+    return;
+  }
+  CompanionIntent intent = offer == CompanionOffer::Joke ? CompanionIntent::Joke :
+      offer == CompanionOffer::Clock ? CompanionIntent::Clock : CompanionIntent::Weather;
+  const String label = offer == CompanionOffer::Joke ? "Tell me a joke" :
+      offer == CompanionOffer::Clock ? "Tell me the time" : "Current weather";
+  busy = true;
+  presentLocalVoiceResult(label, companionLocalAnswer(intent));
+}
+
+void updateCompanionChoice() {
+  if (busy || pendingChoice == CompanionOffer::None) return;
+  if (display.screen() != UiScreen::CompanionChoice) {
+    stopVoiceSession();
+    return;
+  }
+  const UiAction action = deferredChoiceAction;
+  deferredChoiceAction = UiAction::None;
+  if (action == UiAction::ChoiceYes) handleCompanionChoice(true);
+  else if (action == UiAction::ChoiceNo) handleCompanionChoice(false);
+  else if (action == UiAction::Back || action == UiAction::BackHome) showHome();
+  else if (static_cast<int32_t>(millis() - choiceExpiresAt) >= 0) handleCompanionChoice(false, true);
+}
+
+void handleNoSpeech() {
+  if (playfulEnglish() && settingsStore.current().conversationOffers &&
+      settingsStore.current().continuousConversation && voiceSessionActive && idleNudges < 2) {
+    ++idleNudges;
+    offerChoice(idleNudges == 1 ? CompanionOffer::KeepTalking :
+                (esp_random() % 2U ? CompanionOffer::Joke : CompanionOffer::Game), true);
+    return;
+  }
+  finishIdleVoiceSession();
+}
+
+uint8_t cachedGameClips() {
+  uint8_t count = 0;
+  for (const auto& clip : gameVoices) if (clip.wav) ++count;
+  return count;
+}
+
+bool canPrepareGameVoices() {
+  return spokenRepliesEnabled() && controls.volume > 0 && clientReady && WiFi.status() == WL_CONNECTED;
+}
+
+void openGame() {
+  stopVoiceSession();
+  clearGameState();
+  clearPendingCapture();
+  previewEnabled = false;
+  remarkPending = false;
+  busy = false;
+  display.showGameMenu(0, canPrepareGameVoices());
+  noteInteraction();
+}
+
+void exitGame() {
+  clearGameState();
+  busy = false;
+  display.showVoice(services, includeCameraInVoice, false, "Game finished. Mic is off.", spokenRepliesEnabled());
+  noteInteraction();
+}
+
+void prepareGameVoices() {
+  if (display.screen() != UiScreen::GameMenu) return;
+  if (!canPrepareGameVoices()) {
+    display.showGameMenu(cachedGameClips(), false, "Speech off or local API unavailable.");
+    return;
+  }
+  clearGameState();
+  busy = true;
+  const bool playful = playfulEnglish();
+  // The game is English even in Polish mode, and uses the neutral English
+  // model for that case. Restore the real selection at the end of preparation.
+  localAi.applyVoiceProfile(playful);
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (ESP.getFreePsram() < kGameCacheHeadroom) break;
+    display.showBusy("VOICE CACHE", "Preparing clip " + String(i + 1U) + "/6. Tap to stop after the request.");
+    if (userCancelCallback(nullptr)) break;
+    const GameFeedback outcome = static_cast<GameFeedback>(i / 2U);
+    const String line = gameFeedbackText(outcome, playful, esp_random());
+    String id, error;
+    OwnedBuffer clip;
+    if (!localAi.synthesize(line, "en", false, id, error, 30000U) ||
+        !localAi.downloadAudio(id, clip, error)) {
+      Serial.println("[game] voice cache stopped: " + error);
+      break;
+    }
+    if (clip.size() <= kGameClipMaxBytes && clip.size() > 44U) {
+      gameVoices[i].wav = std::move(clip);
+      gameVoices[i].line = line;
+    }
+    if (userCancelCallback(nullptr)) break;
+  }
+  localAi.applyVoiceProfile(settingsStore.current().playfulPersonality);
+  busy = false;
+  const uint8_t count = cachedGameClips();
+  const String notice = count == 0 ? String("No cached voice. Local game still works.") : String("Ready: ") + String(count) + "/6 voice clips.";
+  display.showGameMenu(count, canPrepareGameVoices(), notice);
+  noteInteraction();
+}
+
+bool gameAudioCancelCallback(void*) {
+  UiAction action = UiAction::None;
+  if (display.consumeAnyTouch(&action) && (action == UiAction::Back || action == UiAction::BackHome)) {
+    gameExitRequested = true;
+    return true;
+  }
+  if (digitalRead(board::ACTION_BUTTON) == LOW) {
+    buttonConsumedByBlockingOperation = true;
+    gameExitRequested = true;
+    return true;
+  }
+  return false;
+}
+
+void startReflexGame() {
+  if (display.screen() != UiScreen::GameMenu && display.screen() != UiScreen::GameSummary) return;
+  stopVoiceSession();
+  gameExitRequested = false;
+  display.showGameFeedback("Ready, steady...", 0, QuickTouchGame::kRounds, 0, true);
+  reflexGame.begin(millis());
+  noteInteraction();
+}
+
+void finishGameRound(GameFeedback feedback) {
+  if (reflexGame.phase != QuickTouchGame::Phase::Target) return;
+  const uint32_t now = millis();
+  if (reflexGame.due(now)) feedback = GameFeedback::Miss;
+  const bool hit = feedback == GameFeedback::Hit;
+  if (!reflexGame.resolve(hit, now)) return;
+  const uint8_t category = static_cast<uint8_t>(feedback);
+  GameVoiceClip* chosen = nullptr;
+  if (spokenRepliesEnabled() && controls.volume > 0) {
+    const uint8_t available = static_cast<uint8_t>(!!gameVoices[category * 2U].wav) +
+        static_cast<uint8_t>(!!gameVoices[category * 2U + 1U].wav);
+    // Two clips alternate; a partially prepared single clip is used only once
+    // before falling back to the larger local text pool rather than repeating it.
+    if (available == 2 || (available == 1 && gameVoiceCursor[category] == 0)) {
+      for (uint8_t n = 0; n < 2; ++n) {
+        const uint8_t slot = (gameVoiceCursor[category] + n) % 2U;
+        auto& candidate = gameVoices[category * 2U + slot];
+        if (candidate.wav) { chosen = &candidate; gameVoiceCursor[category] = slot + 1U; break; }
+      }
+    }
+  }
+  const String reaction = chosen ? chosen->line : gameFeedbackText(feedback, playfulEnglish(), esp_random());
+  display.showGameFeedback(reaction, reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, hit);
+  // No network access or model request in a round or feedback interval. The
+  // next deadline is armed only after the local cue/optional RAM clip finishes.
+  if (spokenRepliesEnabled() && controls.volume > 0) {
+    String error;
+    bool interrupted = false;
+    busy = true;
+    if (chosen) {
+      if (!audio.playWavInterruptible(chosen->wav.data(), chosen->wav.size(), error, gameAudioCancelCallback, nullptr, interrupted)) {
+        Serial.println("[game] cached audio failed: " + error);
+        chosen->wav.reset();
+        if (!gameExitRequested) audio.playGameCue(hit, error, gameAudioCancelCallback, nullptr, interrupted);
+      }
+    } else {
+      audio.playGameCue(hit, error, gameAudioCancelCallback, nullptr, interrupted);
+    }
+    busy = false;
+    if (gameExitRequested) { exitGame(); return; }
+  }
+  reflexGame.armFeedback(millis());
+  noteInteraction();
+}
+
+void updateReflexGame() {
+  if (busy || display.screen() != UiScreen::ReflexGame || !reflexGame.active() || !reflexGame.due(millis())) return;
+  if (reflexGame.phase == QuickTouchGame::Phase::Target) { finishGameRound(GameFeedback::Miss); return; }
+  if (reflexGame.nextRound(esp_random(), esp_random())) {
+    display.showGameRound(reflexGame.round, QuickTouchGame::kRounds, reflexGame.score, reflexGame.target, reflexGame.trap);
+    reflexGame.armTarget(millis());
+  } else {
+    display.showGameSummary(reflexGame.score, QuickTouchGame::kRounds,
+        gameEndText(reflexGame.score, QuickTouchGame::kRounds, playfulEnglish(), esp_random()));
+  }
   noteInteraction();
 }
 
@@ -1089,7 +1438,7 @@ void listenForOneUtterance() {
     return;
   }
   if (capture == AudioCaptureResult::NoSpeech) {
-    finishIdleVoiceSession();
+    handleNoSpeech();
     return;
   }
   if (capture != AudioCaptureResult::Success) {
@@ -1125,6 +1474,7 @@ void listenForOneUtterance() {
     return;
   }
   unclearTranscripts = 0;
+  idleNudges = 0;
   services.stt = true;
   services.server = true;
   gatewayReady = true;
@@ -1151,6 +1501,15 @@ void listenForOneUtterance() {
       delay(250);
       enterStandby();
     }
+    return;
+  }
+
+  // A real clock/weather/joke/game request does not go through a language model.
+  // Keep explicit image questions on the existing confirmed vision route.
+  const CompanionIntent intent = companionIntent(transcript, previousConversationAnswer);
+  if (intent != CompanionIntent::None && !isVisionIntent(transcript)) {
+    if (intent == CompanionIntent::Game) offerChoice(CompanionOffer::Game, false);
+    else presentLocalVoiceResult(transcript, companionLocalAnswer(intent));
     return;
   }
 
@@ -1363,6 +1722,7 @@ void openPrimaryScreen(const uint8_t requestedIndex) {
   resetLensState();
   previewEnabled = false;
   stopVoiceSession();
+  clearGameState();
   clearPendingCapture();
 
   switch (index) {
@@ -1444,6 +1804,14 @@ void handleBackAction() {
         display.showCamera(previewEnabled, services,
                            "Frame selection cancelled.");
       }
+      break;
+    case UiScreen::GameMenu:
+    case UiScreen::ReflexGame:
+    case UiScreen::GameSummary:
+      exitGame();
+      break;
+    case UiScreen::CompanionChoice:
+      finishVoiceSession();
       break;
     case UiScreen::Listening:
       finishVoiceSession();
@@ -1739,6 +2107,34 @@ void processUiAction(const UiAction action) {
         }
       }
       break;
+    case UiAction::ChoiceYes:
+      handleCompanionChoice(true);
+      break;
+    case UiAction::ChoiceNo:
+      handleCompanionChoice(false);
+      break;
+    case UiAction::OpenGame:
+      if (display.screen() == UiScreen::Voice) openGame();
+      break;
+    case UiAction::PrepareGameVoices:
+      prepareGameVoices();
+      break;
+    case UiAction::StartGame:
+    case UiAction::ReplayGame:
+      startReflexGame();
+      break;
+    case UiAction::GameHit:
+      if (display.screen() == UiScreen::ReflexGame) finishGameRound(GameFeedback::Hit);
+      break;
+    case UiAction::GameTrap:
+      if (display.screen() == UiScreen::ReflexGame) finishGameRound(GameFeedback::Trap);
+      break;
+    case UiAction::GameMiss:
+      if (display.screen() == UiScreen::ReflexGame) finishGameRound(GameFeedback::Miss);
+      break;
+    case UiAction::ExitGame:
+      if (isGameScreen()) exitGame();
+      break;
     case UiAction::None:
     case UiAction::Wake:
       break;
@@ -1874,7 +2270,7 @@ void processPhysicalButton() {
 }
 
 void processStandbyTimer() {
-  if (standbyActive || busy || voiceSessionActive || fatalStartupError) return;
+  if (standbyActive || busy || voiceSessionActive || reflexGame.active() || fatalStartupError) return;
   const uint8_t minutes = settingsStore.current().standbyMinutes;
   if (minutes == 0) return;
   const uint32_t timeout = static_cast<uint32_t>(minutes) * 60UL * 1000UL;
@@ -1931,6 +2327,9 @@ void setup() {
     return;
   }
   settingsReady = true;
+  // Establish the selected local timezone even before Wi-Fi is connected.
+  setenv("TZ", settingsStore.current().clockTimezone.c_str(), 1);
+  tzset();
   controls = controlsFromSettings();
   applyControls();
 
@@ -2006,6 +2405,8 @@ void loop() {
 
   display.tick();
   processUiAction(display.pollAction());
+  updateCompanionChoice();
+  updateReflexGame();
   updatePreview();
   updateCaptureAutoApply();
 
