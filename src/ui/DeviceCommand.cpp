@@ -88,6 +88,71 @@ bool containsNearWord(const String& value, const char* const words[], const size
   return false;
 }
 
+bool containsAnyWord(const String& value, const char* const words[], const size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    if (containsWord(value, words[i])) return true;
+  }
+  return false;
+}
+
+// STT frequently adds a wake word, politeness, or one harmless filler word.
+// Local tools should therefore recognize the intent rather than require one
+// exact sentence, while still refusing negated or unrelated requests.
+bool looksLikeCurrentTimeRequest(const String& value) {
+  const char* visualWords[] = {"image", "picture", "photo", "frame", "camera", "screen"};
+  if (containsAnyWord(value, visualWords, sizeof(visualWords) / sizeof(*visualWords))) return false;
+
+  const char* scheduledWords[] = {"tomorrow", "yesterday", "meeting", "movie", "train", "flight",
+      "appointment", "event", "show", "alarm", "timer", "deadline", "start", "starts", "begin",
+      "begins", "finish", "arrive", "does", "will", "did", "when", "jutro", "wczoraj", "spotkanie",
+      "pociag", "lot", "film", "zaczyna", "konczy"};
+  const bool scheduled = containsAnyWord(value, scheduledWords, sizeof(scheduledWords) / sizeof(*scheduledWords));
+
+  const char* direct[] = {"what time is it", "whats the time", "what is the time", "tell me what time it is",
+      "tell me the time", "give me the time", "can i have the time", "can you check the time",
+      "can you tell me what time it is", "could you tell me what time it is", "current time", "local time",
+      "time right now", "time now", "time in poland", "ktora godzina", "jaka jest godzina", "jaka godzina",
+      "podaj godzine", "powiedz mi godzine", "powiedz ktora jest godzina", "aktualna godzina", "aktualny czas"};
+  if (!scheduled && containsAny(value, direct, sizeof(direct) / sizeof(*direct))) return true;
+
+  const bool hasEnglishTime = containsWord(value, "time") || containsWord(value, "clock");
+  const char* englishAsk[] = {"what", "current", "local", "tell", "give", "check", "know", "now", "right"};
+  const bool asksEnglish = containsAnyWord(value, englishAsk, sizeof(englishAsk) / sizeof(*englishAsk));
+  const bool hasPolishTime = containsWord(value, "godzina") || containsWord(value, "godzine") ||
+                             containsWord(value, "czas");
+  const char* polishAsk[] = {"ktora", "jaka", "podaj", "powiedz", "sprawdz", "aktualna", "aktualny", "teraz"};
+  const bool asksPolish = containsAnyWord(value, polishAsk, sizeof(polishAsk) / sizeof(*polishAsk));
+  return !scheduled && ((hasEnglishTime && asksEnglish) || (hasPolishTime && asksPolish));
+}
+
+bool looksLikeGameRequest(const String& value) {
+  const char* negative[] = {"dont play", "do not play", "not now", "no game", "stop the game", "stop game",
+      "nie graj", "nie chce grac", "nie uruchamiaj gry", "nie wlaczaj gry"};
+  if (containsAny(value, negative, sizeof(negative) / sizeof(*negative))) return false;
+
+  // Questions about available games are handled as capabilities, not as a
+  // command to launch one immediately.
+  const char* capabilityQuestions[] = {"what game", "which game", "what games", "which games",
+      "what can we play", "jakie gry", "w co mozemy zagrac"};
+  if (containsAny(value, capabilityQuestions, sizeof(capabilityQuestions) / sizeof(*capabilityQuestions))) return false;
+
+  const char* direct[] = {"play a game", "play game", "lets play", "let us play", "play with me", "play together",
+      "start a game", "start game", "start the game", "open the game", "launch the game", "turn on the game",
+      "quick touch", "reflex game", "tap game", "play again", "zagrajmy", "zagramy", "zagraj ze mna",
+      "uruchom gre", "wlacz gre", "otworz gre", "zacznij gre"};
+  if (containsAny(value, direct, sizeof(direct) / sizeof(*direct))) return true;
+
+  const bool play = containsWord(value, "play") || containsWord(value, "zagrac") ||
+                    containsWord(value, "zagraj") || containsWord(value, "zagrajmy");
+  const bool game = containsWord(value, "game") || containsWord(value, "quick") ||
+                    containsWord(value, "reflex") || containsWord(value, "gre") || containsWord(value, "gra");
+  const char* invitation[] = {"me", "us", "together", "again", "razem"};
+  const bool invited = containsAnyWord(value, invitation, sizeof(invitation) / sizeof(*invitation));
+  const char* startWords[] = {"start", "open", "launch", "begin", "turn", "uruchom", "wlacz", "otworz", "zacznij"};
+  const bool starts = containsAnyWord(value, startWords, sizeof(startWords) / sizeof(*startWords));
+  return (play && (game || invited)) || (game && starts);
+}
+
 int firstPercent(const String& value) {
   int current = -1;
   for (size_t i = 0; i < value.length(); ++i) {
@@ -881,7 +946,7 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
   static const char* clock[] = {"what time is it", "whats the time", "what is the time", "what time is it now", "whats the time now",
       "what is the current time", "whats the current time", "tell me the current time", "what time is it currently", "what time is it currently in poland",
       "what time is it right now", "current time", "the time", "tell me the time", "can you tell me the time", "do you know the time",
-      "what time is it in poland", "whats the time in poland", "time in poland", "what time is it here", "local time", "time",
+      "what time is it in poland", "whats the time in poland", "time in poland", "what time is it here", "local time",
       "ktora godzina", "ktora jest godzina", "jaka jest godzina", "jaka godzina", "ktora godzina w polsce", "podaj godzine",
       "powiedz mi godzine", "powiedz ktora godzina", "aktualna godzina", "aktualny czas"};
   static const char* weather[] = {"weather", "current weather", "weather now", "weather today", "whats the weather", "what is the weather",
@@ -902,7 +967,7 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
       "zagrajmy", "zagrajmy razem", "zagramy", "zagramy razem", "chcesz zagrac", "chce zagrac", "uruchom gre", "zagraj ze mna",
       "wlacz gre", "otworz gre", "czy mozemy zagrac", "czy mozemy zagrac razem", "czy mozesz wlaczyc gre", "czy zagramy razem"};
   static const char* identity[] = {"who are you", "what are you", "who are you really", "what is your name", "whats your name", "tell me about yourself", "introduce yourself", "are you human", "are you a woman", "are you female", "are you a girl", "are you a real person", "are you a robot", "are you vivi", "kim jestes", "jak sie nazywasz", "jak masz na imie", "czym jestes", "przedstaw sie", "czy jestes czlowiekiem"};
-  static const char* capabilities[] = {"what can you do", "what can you do for me", "what else can you do", "what can you actually do", "what are your capabilities", "what are you capable of", "what are your features", "what commands can i use", "what commands do you support", "what voice commands can i use", "what can i ask you", "what can i ask you to do", "how can you help me", "how can you help", "tell me what you can do", "tell me what you can do for me", "can you tell me what you can do", "what games can you play", "what games do you have", "what game can we play", "what can we play", "list your capabilities", "list your features", "what can you control", "co potrafisz", "co umiesz", "co mozesz zrobic", "co mozesz dla mnie zrobic", "jak mozesz mi pomoc", "jakie masz funkcje", "jakie polecenia obslugujesz", "powiedz co potrafisz", "powiedz mi co potrafisz", "w co mozemy zagrac"};
+  static const char* capabilities[] = {"what can you do", "what can you do for me", "what else can you do", "what can you actually do", "what are your capabilities", "what are you capable of", "what are your features", "what commands can i use", "what commands do you support", "what voice commands can i use", "what can i ask you", "what can i ask you to do", "how can you help me", "how can you help", "tell me what you can do", "tell me what you can do for me", "can you tell me what you can do", "what games can you play", "what games do you have", "what game can we play", "what games can we play", "which game can we play", "which games can we play", "what kind of game can we play", "what can we play", "list your capabilities", "list your features", "what can you control", "co potrafisz", "co umiesz", "co mozesz zrobic", "co mozesz dla mnie zrobic", "jak mozesz mi pomoc", "jakie masz funkcje", "jakie polecenia obslugujesz", "powiedz co potrafisz", "powiedz mi co potrafisz", "w co mozemy zagrac"};
   if (matches(identity, sizeof(identity)/sizeof(*identity))) return CompanionIntent::Identity;
   if (matches(capabilities, sizeof(capabilities)/sizeof(*capabilities))) return CompanionIntent::Capabilities;
   // A short affirmative follow-up to a previous joke offer actually tells a
@@ -919,9 +984,9 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
   if ((v.startsWith("tell me ") || v.startsWith("can you tell me ") || v.startsWith("could you tell me ") ||
        v.startsWith("give me ")) && (containsWord(v, "joke") || containsWord(v, "jokes")) &&
       !containsWord(v, "about") && !containsWord(v, "explain")) return CompanionIntent::Joke;
-  if (matches(clock, sizeof(clock)/sizeof(*clock))) return CompanionIntent::Clock;
+  if (matches(clock, sizeof(clock)/sizeof(*clock)) || looksLikeCurrentTimeRequest(v)) return CompanionIntent::Clock;
   if (matches(weather, sizeof(weather)/sizeof(*weather))) return CompanionIntent::Weather;
-  if (matches(game, sizeof(game)/sizeof(*game))) return CompanionIntent::Game;
+  if (matches(game, sizeof(game)/sizeof(*game)) || looksLikeGameRequest(v)) return CompanionIntent::Game;
   // These explicit request prefixes still identify the tool. A named place is
   // never accepted as coordinates; the reply explicitly names the configured place/zone.
   const bool forecast = containsWord(v, "tomorrow") || containsWord(v, "forecast") || containsWord(v, "jutro") ||

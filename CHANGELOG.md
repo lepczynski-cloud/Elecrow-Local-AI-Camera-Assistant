@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3
+
+- recognize natural game and current-time requests locally even when speech-to-text adds a wake word, politeness, filler words or common wake-word errors; keep schedule and image-clock questions out of the local clock route;
+- expand the deterministic remembered-number parser for common follow-ups, spoken-number ranges and STT variants, while rejecting ambiguous arithmetic instead of letting the language model invent a result;
+- add a post-playback delay, speaker-echo matching and duplicate-transcript guard for continuous conversation so a local time or other spoken reply cannot repeatedly trigger itself in silence;
+- preserve intentional short follow-ups such as “tell me more”, “go on” and “play again”, and retain the existing Vivi voice, game lines, hardware drivers, website and Cloudflare-only build flow.
+
 ## 0.9.2
 
 - expand Quick Touch to 28 cached spoken lines per English profile (eight hits, six misses, six traps, two intros and two endings per score tier); independently shuffle each pool without repeats across consecutive games;

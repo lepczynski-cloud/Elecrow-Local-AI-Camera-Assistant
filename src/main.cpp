@@ -48,6 +48,13 @@ String lastChatError;
 // One recent voice exchange in RAM only; no recordings or additional flash writes.
 String previousConversationUser;
 String previousConversationAnswer;
+// Guard continuous conversation against speaker echo and a duplicated STT
+// result. These values live only in RAM and never store recorded audio.
+String lastSpokenForEchoGuard;
+String lastHandledTranscriptKey;
+uint32_t lastSpeechEndedAt = 0;
+uint32_t lastHandledTranscriptAt = 0;
+uint8_t suppressedEchoes = 0;
 uint8_t turnsUntilInvitation = 3;
 bool lastTurnWasInference = false;
 // A touch-only confirmation has an explicit local intent, never arbitrary LLM output.
@@ -606,6 +613,106 @@ String boundedContext(const String& text, const size_t limit) {
   return text.substring(0, end);
 }
 
+String speechGuardKey(const String& input) {
+  String value = input;
+  value.toLowerCase();
+  value.replace("ą", "a"); value.replace("ć", "c"); value.replace("ę", "e");
+  value.replace("ł", "l"); value.replace("ń", "n"); value.replace("ó", "o");
+  value.replace("ś", "s"); value.replace("ź", "z"); value.replace("ż", "z");
+  value.replace("'", ""); value.replace("’", "");
+  value.replace(".", " "); value.replace(",", " "); value.replace("?", " ");
+  value.replace("!", " "); value.replace(":", " "); value.replace(";", " ");
+  value.replace("/", " "); value.replace("\\", " "); value.replace("-", " ");
+  value.replace("(", " "); value.replace(")", " "); value.replace("[", " ");
+  value.replace("]", " "); value.replace("\"", " ");
+  while (value.indexOf("  ") >= 0) value.replace("  ", " ");
+  value.trim();
+  return value;
+}
+
+bool guardContainsWord(const String& text, const String& expected) {
+  int start = 0;
+  while (start < static_cast<int>(text.length())) {
+    int end = text.indexOf(' ', start);
+    if (end < 0) end = text.length();
+    if (text.substring(start, end) == expected) return true;
+    start = end + 1;
+  }
+  return false;
+}
+
+bool likelySpeakerEcho(const String& transcript, const String& spoken) {
+  const String heard = speechGuardKey(transcript);
+  const String said = speechGuardKey(spoken);
+  if (!heard.length() || !said.length()) return false;
+  if (heard == said) return true;
+
+  uint8_t words = 0;
+  for (size_t i = 0; i < heard.length();) {
+    while (i < heard.length() && heard[i] == ' ') ++i;
+    if (i >= heard.length()) break;
+    ++words;
+    const int next = heard.indexOf(' ', static_cast<int>(i));
+    if (next < 0) break;
+    i = static_cast<size_t>(next + 1);
+  }
+
+  // Do not block useful one-line follow-ups that may also appear in Vivi's
+  // previous sentence. They are valid user turns, not speaker feedback.
+  static const char* interactive[] = {
+      "tell me more", "go on", "keep going", "continue", "yes please",
+      "play again", "another joke", "say more", "more please",
+      "powiedz wiecej", "mow dalej", "kontynuuj", "tak prosze", "jeszcze jeden zart"};
+  for (const char* phrase : interactive) if (heard == phrase) return false;
+
+  // A single common word such as "hello", "yes" or "more" must never be
+  // discarded merely because Vivi used it. Only a narrow set of words which
+  // are often returned by STT from the device's own local-tool replies is safe.
+  if (words == 1U) {
+    static const char* echoProne[] = {
+        "time", "clock", "weather", "temperature", "poland", "game", "number", "vivi"};
+    if (!guardContainsWord(said, heard)) return false;
+    for (const char* word : echoProne) if (heard == word) return true;
+    return false;
+  }
+  static const char* shortEchoPhrases[] = {
+      "the time", "current time", "local time", "time now", "the weather",
+      "current weather", "quick touch", "the game", "configured time"};
+  for (const char* phrase : shortEchoPhrases) {
+    if (heard != phrase) continue;
+    if (said.indexOf(heard) >= 0) return true;
+    if ((heard == "the time" && guardContainsWord(said, "time")) ||
+        (heard == "the weather" && guardContainsWord(said, "weather")) ||
+        (heard == "the game" && guardContainsWord(said, "game"))) return true;
+  }
+
+  if (words >= 3U && heard.length() >= 8U &&
+      (said.indexOf(heard) >= 0 || heard.indexOf(said) >= 0)) return true;
+
+  static const char* stopWords[] = {"a","an","the","and","or","to","of","in","on","is","it","my","your",
+      "i","you","me","we","this","that","now","please","well","so","for","with","do","can","im","its"};
+  auto isStop = [&](const String& word) {
+    for (const char* stop : stopWords) if (word == stop) return true;
+    return false;
+  };
+  uint8_t content = 0, matched = 0;
+  int start = 0;
+  while (start < static_cast<int>(heard.length()) && words <= 12U) {
+    int end = heard.indexOf(' ', start);
+    if (end < 0) end = heard.length();
+    const String word = heard.substring(start, end);
+    if (word.length() && !isStop(word)) {
+      ++content;
+      if (guardContainsWord(said, word)) ++matched;
+    }
+    start = end + 1;
+  }
+  // Requiring at least three content words avoids suppressing short natural
+  // answers such as "hello Vivi" or "tell me more" while still catching a
+  // transcribed fragment of the speaker's full time/weather response.
+  return words <= 12U && content >= 3U && matched == content;
+}
+
 void rememberConversation(const String& question, const String& answer) {
   if (!voiceSessionActive || !question.length() || !answer.length()) return;
   previousConversationUser = boundedContext(question, app_config::CHAT_CONTEXT_QUESTION_BYTES);
@@ -663,6 +770,10 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
     Serial.printf("[latency] TTS chunk ready in %lu ms; text_bytes=%u\n",
                   static_cast<unsigned long>(millis() - started), static_cast<unsigned>(speech.length()));
     if (!playAudioId(audioId, interrupted)) return false;
+    // Keep only text, never audio. This blocks the speaker or a stale STT
+    // result from feeding the same answer back into continuous conversation.
+    lastSpokenForEchoGuard = boundedContext(speech, app_config::CHAT_CONTEXT_ANSWER_BYTES);
+    lastSpeechEndedAt = millis();
     if (interrupted) return true;
     offset = end;
   }
@@ -1075,6 +1186,9 @@ void startVoiceConversation(const bool playGreeting) {
   voiceSessionActive = true;
   voiceListenScheduled = false;
   unclearTranscripts = 0;
+  lastHandledTranscriptKey = "";
+  lastHandledTranscriptAt = 0;
+  suppressedEchoes = 0;
   idleNudges = 0;
   lastConversationKind = ConversationKind::Voice;
   if (playGreeting) {
@@ -1517,6 +1631,10 @@ bool localNumberAnswer(const String& transcript, String& answer) {
       answer=pl ? "Najpierw poproś mnie o wylosowanie liczby." : "Ask me to pick a number first."; break;
     case Result::BadRange:
       answer=pl ? "Podaj prawidłowy zakres liczb całkowitych." : "Give me a valid integer range, for example between 1 and 100."; break;
+    case Result::BadOperation:
+      answer=pl ? "Nie zmieniłam ostatniej liczby. Powiedz na przykład: dodaj trzy do niej." :
+          (playful ? "I kept my last number safe. Try: add three to it, darling." :
+                     "I kept the last number. Try: add three to it."); break;
     default:
       answer=pl ? "Obsługuję wyniki całkowite od minus miliona do miliona, bez dzielenia przez zero." : "I can do whole-number results within a million, but no dividing by zero."; break;
   }
@@ -1590,6 +1708,34 @@ void listenForOneUtterance() {
   Serial.printf("[latency] STT ready in %lu ms; transcript bytes=%u\n",
                 static_cast<unsigned long>(millis() - sttStarted),
                 static_cast<unsigned>(transcript.length()));
+
+  const uint32_t transcriptNow = millis();
+  const String transcriptKey = speechGuardKey(transcript);
+  const bool recentSpeakerOutput = lastSpeechEndedAt != 0 &&
+      transcriptNow - lastSpeechEndedAt <= app_config::SPEECH_ECHO_GUARD_MS;
+  const bool speakerEcho = recentSpeakerOutput &&
+      likelySpeakerEcho(transcript, lastSpokenForEchoGuard);
+  const bool duplicateTranscript = lastHandledTranscriptAt != 0 &&
+      transcriptNow - lastHandledTranscriptAt <= app_config::DUPLICATE_TRANSCRIPT_GUARD_MS &&
+      transcriptKey.length() && transcriptKey == lastHandledTranscriptKey;
+  if (speakerEcho || duplicateTranscript) {
+    ++suppressedEchoes;
+    Serial.printf("[voice] suppressed %s transcript: %s\n",
+                  speakerEcho ? "speaker-echo" : "duplicate", transcript.c_str());
+    busy = false;
+    if (suppressedEchoes >= app_config::MAX_SUPPRESSED_ECHOES) {
+      finishVoiceSession("Repeated audio was blocked.");
+      display.setConversationStatus("Mic off | Repeated audio blocked", false);
+    } else {
+      display.setConversationStatus("Ignored speaker echo | Listening again", true);
+      scheduleNextVoiceListen(900U);
+    }
+    return;
+  }
+  suppressedEchoes = 0;
+  lastHandledTranscriptKey = transcriptKey;
+  lastHandledTranscriptAt = transcriptNow;
+  Serial.println("[voice] transcript: " + transcript);
   noteInteraction();
 
   if (isStopConversationIntent(transcript)) {

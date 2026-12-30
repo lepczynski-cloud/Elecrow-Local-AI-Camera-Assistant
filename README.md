@@ -2,7 +2,7 @@
 
 **Vivi (Local Vision)** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a very personal local desk assistant. Talk, play, give real voice commands or confirm a camera frame for AI analysis. Vivi is an ESP32 device with a voice and personality, not a person.
 
-Current release: **v0.9.2**
+Current release: **v0.9.3**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -76,7 +76,9 @@ Try the following commands. The device handles supported actions directly instea
 | “Set volume to 50 percent” / “Set brightness to 60 percent” | Changes actual settings |
 | “What can you see?” | Opens frame confirmation before image analysis |
 
-The numeric result stays in RAM until replaced or rebooted; it does not depend on the chat history. Supported operations include adding, subtracting, multiplying and exact integer division. Complex expressions and arbitrary actions are not executed. Other questions use LocalAI. English and Polish support the local identity, number and supported command routes; game speech is English.
+The numeric result stays in RAM until replaced or rebooted; it does not depend on the chat history. Supported operations include adding, subtracting, multiplying and exact integer division. Follow-up forms such as “and add three”, “take two away from it”, “double it” and common STT variants are handled locally. Ambiguous arithmetic is rejected instead of being sent to the language model with a possibly stale number. Complex expressions and arbitrary actions are not executed. Other questions use LocalAI. English and Polish support the local identity, number and supported command routes; game speech is English.
+
+Game and clock commands tolerate a wake word, politeness and common speech-to-text variations. During continuous conversation, the firmware waits briefly after playback and blocks a recent speaker echo or duplicated transcript so a time, weather or game reply is not executed repeatedly when the user is silent.
 
 ### Quick Touch: spoken reactions on the device
 
