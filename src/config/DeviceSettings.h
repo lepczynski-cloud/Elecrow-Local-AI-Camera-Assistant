@@ -64,6 +64,11 @@ struct DeviceSettings {
   uint8_t rgbLastPreset = 1;
 
   String aiModel = "gemma-4-e2b-it-qat-q4_0";  // General text chat
+  String polishChatModel;  // Optional override in direct LocalAI mode; empty = shared chat
+  const String& activeChatModel() const {
+    return backend == AiBackend::LocalAi && assistantLanguage == AssistantLanguage::Polish &&
+        polishChatModel.length() ? polishChatModel : aiModel;
+  }
   String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
   String ttsModel = "pocket-tts";  // Neutral English model

@@ -204,13 +204,13 @@ String interpretedPrefix(const bool approximate, const String& canonical,
                          const AssistantLanguage language) {
   if (!approximate) return "";
   return language == AssistantLanguage::Polish
-             ? "Czy chodzilo o: " + canonical + "? Zastosowalem najblizsze bezpieczne polecenie. "
+             ? String("Zrozumiałam polecenie. ")
              : "Did you mean: " + canonical + "? I applied the closest safe command. ";
 }
 
 const char* rgbName(const int preset, const AssistantLanguage language) {
   static const char* english[] = {"off", "cyan", "purple", "blue", "green", "amber", "red"};
-  static const char* polish[] = {"wylaczony", "turkusowy", "fioletowy", "niebieski", "zielony", "bursztynowy", "czerwony"};
+  static const char* polish[] = {"wyłączony", "turkusowy", "fioletowy", "niebieski", "zielony", "bursztynowy", "czerwony"};
   const int safe = std::max(0, std::min(6, preset));
   return language == AssistantLanguage::Polish ? polish[safe] : english[safe];
 }
@@ -255,7 +255,7 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
                               : "set brightness to " + percentName(percent, language);
       finishCommand(command, language,
                     "Screen brightness is now " + percentName(percent, language) + ".",
-                    "Jasnosc ekranu ustawiona na " + percentName(percent, language) + ".");
+                    "Jasność ekranu to " + percentName(percent, language) + ".");
       return true;
     }
   }
@@ -280,7 +280,7 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
                               : "set volume to " + percentName(percent, language);
       finishCommand(command, language,
                     "Playback volume is now " + percentName(percent, language) + ".",
-                    "Glosnosc odtwarzania ustawiona na " + percentName(percent, language) + ".");
+                    "Głośność to " + percentName(percent, language) + ".");
       return true;
     }
   }
@@ -319,11 +319,11 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
                               ? "ustaw diode RGB: " + String(rgbName(colorPreset, language))
                               : "set the RGB LED to " + String(rgbName(colorPreset, language));
       if (colorPreset == 0) {
-        finishCommand(command, language, "The RGB LED is off.", "Dioda RGB jest wylaczona.");
+        finishCommand(command, language, "The RGB LED is off.", "Wyłączyłam kolorowe światło.");
       } else {
         finishCommand(command, language,
                       "The RGB LED is now " + String(rgbName(colorPreset, language)) + ".",
-                      "Dioda RGB ma teraz kolor " + String(rgbName(colorPreset, language)) + ".");
+                      "Kolor światła: " + String(rgbName(colorPreset, language)) + ".");
       }
       return true;
     }
@@ -342,7 +342,7 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
                             : String(command.value ? "turn on the white LED" : "turn off the white LED");
     finishCommand(command, language,
                   command.value ? "The white camera light is on." : "The white camera light is off.",
-                  command.value ? "Biale swiatlo kamery jest wlaczone." : "Biale swiatlo kamery jest wylaczone.");
+                  command.value ? "Włączyłam białe światło." : "Wyłączyłam białe światło.");
     return true;
   }
 
@@ -353,7 +353,7 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
     command.value = 1;
     command.confidence = 100;
     command.canonical = language == AssistantLanguage::Polish ? "przejdz w tryb czuwania" : "enter standby mode";
-    finishCommand(command, language, "Entering standby mode.", "Przechodze w tryb czuwania.");
+    finishCommand(command, language, "Entering standby mode.", "Przechodzę w tryb czuwania.");
     return true;
   }
 
@@ -713,7 +713,7 @@ static constexpr const char* kNeutralJoke[] = {
 static constexpr const char* kNeutralBoot[] = {
     "Cześć. Jestem Vivi, twoją lokalną asystentką.",
     "Jestem Vivi. Dotknij ekranu, gdy potrzebujesz pomocy.",
-    "Witaj. Jestem twoją lokalną asystentką z kamerą. Jestem gotowa.",
+    "Cześć, tu Vivi. Jestem gotowa do rozmowy.",
 };
 static constexpr const char* kNeutralGreeting[] = {
     "Cześć! Jestem gotowa do pomocy.",
@@ -721,8 +721,8 @@ static constexpr const char* kNeutralGreeting[] = {
     "Słucham. W czym mogę pomóc?",
 };
 static constexpr const char* kNeutralIdle[] = {
-    "Przestaję słuchać. Będę tutaj, gdy mnie potrzebujesz.",
-    "Mikrofon jest wyłączony. Wybierz Ask again, aby kontynuować.",
+    "Wyłączam mikrofon. Jestem obok, gdy będziesz mnie potrzebować.",
+    "Na razie wyłączam mikrofon. Dotknij ekranu, jeśli chcesz pogadać.",
     "Poczekam tutaj, aż rozpoczniesz kolejną rozmowę.",
 };
 static constexpr const char* kNeutralThanks[] = {
@@ -733,10 +733,10 @@ static constexpr const char* kNeutralThanks[] = {
 static constexpr const char* kNeutralIdentity[] = {
     "Jestem Vivi, twoją osobistą asystentką na ESP32.",
     "Jestem lokalną asystentką z kamerą i interfejsem głosowym.",
-    "Mam na imię Vivi. Łączę się z twoim lokalnym serwerem AI.",
+    "Mam na imię Vivi. Jestem twoją lokalną asystentką.",
 };
 static constexpr const char* kNeutralMood[] = {
-    "Wszystko dobrze, jestem gotowa do pomocy.",
+    "Dobrze, dzięki! A co u ciebie?",
     "Jestem gotowa na kolejne pytanie.",
     "Jestem tutaj i mogę pomóc.",
 };
@@ -753,7 +753,7 @@ static constexpr const char* kNeutralCompliment[] = {
 static constexpr const char* kNeutralBanter[] = {
     "Miło Cię słyszeć. W czym mogę pomóc?",
     "Cześć. Miło cię słyszeć.",
-    "W trybie Neutral mogę odpowiedzieć na twoje pytania.",
+    "Chętnie z tobą porozmawiam. O co chcesz zapytać?",
 };
 static constexpr const char* kNeutralPresence[] = {
     "Tak, jestem tutaj i Cię słyszę.",

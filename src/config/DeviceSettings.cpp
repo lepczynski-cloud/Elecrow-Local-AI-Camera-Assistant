@@ -304,6 +304,8 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
 
   const String savedModel = preferences.getString("ai_model", settings_.aiModel);
   settings_.aiModel = isAllowedModel(savedModel) ? savedModel : String(kDefaultAiModel);
+  const String savedPlChat = preferences.getString("chat_pl_model", "");
+  settings_.polishChatModel = isAllowedModel(savedPlChat) ? savedPlChat : String();
   // v0.8.0 and older used one model for both roles. Preserve that choice.
   const String savedVision = schema >= 5
       ? preferences.getString("vision_model", settings_.visionModel)
@@ -468,6 +470,7 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
     if (value.length()) ok = preferences.putString(key, value) > 0 && ok;
     else if (preferences.isKey(key)) ok = preferences.remove(key) && ok;
   };
+  saveOptional("chat_pl_model", candidate.polishChatModel);
   saveOptional("clock_ntp", candidate.clockNtpServer);
   saveOptional("weather_place", candidate.weatherPlace);
   saveOptional("weather_lat", candidate.weatherLatitude);
@@ -689,6 +692,7 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     return false;
   }
   if (!isAllowedModel(candidate.aiModel) ||
+      (candidate.polishChatModel.length() && !isAllowedModel(candidate.polishChatModel)) ||
       !isAllowedModel(candidate.visionModel) ||
       !isAllowedModel(candidate.sttModel) ||
       !isAllowedModel(candidate.ttsModel) ||

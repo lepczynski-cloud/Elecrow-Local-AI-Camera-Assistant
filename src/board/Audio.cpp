@@ -267,7 +267,7 @@ void Audio::cancelMicrophone() {
 
 AudioCaptureResult Audio::captureUtterance(
     OwnedBuffer& wav, String& error, AudioCancelCallback cancelCallback,
-    AudioLevelCallback levelCallback, void* callbackContext) {
+    AudioLevelCallback levelCallback, void* callbackContext, bool strictVoiceActivity) {
   wav.reset();
   error = "";
   lastCaptureStats_ = AudioCaptureStats{};
@@ -299,6 +299,7 @@ AudioCaptureResult Audio::captureUtterance(
   uint32_t lastAudioAt = startedAt;
   uint32_t speechStartedAt = 0;
   uint32_t lastSpeechAt = 0;
+  uint32_t voicedSamples = 0;
   bool speechDetected = false;
   AudioCaptureResult result = AudioCaptureResult::NoSpeech;
 
@@ -385,6 +386,7 @@ AudioCaptureResult Audio::captureUtterance(
     }
 
     if (speechDetected) {
+      if (strictVoiceActivity && level.meanAbs >= meanThreshold) voicedSamples += alignedBytes / 2U;
       if (outputBytes + alignedBytes + kWavHeaderBytes >
           app_config::MAX_WAV_UPLOAD_BYTES) {
         error = "The spoken question reached the safe recording limit.";
@@ -424,6 +426,12 @@ AudioCaptureResult Audio::captureUtterance(
     return result;
   }
 
+  if (strictVoiceActivity && voicedSamples < app_config::AUDIO_SAMPLE_RATE * 160U / 1000U) {
+    std::free(output);
+    error = "No sustained speech detected.";
+    Serial.println("[audio] Polish follow-up rejected: insufficient voiced samples");
+    return AudioCaptureResult::NoSpeech;
+  }
   writePcm16WavHeader(output, static_cast<uint32_t>(outputBytes));
   const size_t wavSize = kWavHeaderBytes + outputBytes;
   lastCaptureStats_ = analyzePcm16(output, wavSize, speechMs);

@@ -344,6 +344,10 @@ void ConfigPortal::handleSave() {
 
   candidate.aiModel = server_.arg("ai_model");
   candidate.aiModel.trim();
+  if (server_.hasArg("chat_pl_model")) {
+    candidate.polishChatModel = server_.arg("chat_pl_model");
+    candidate.polishChatModel.trim();
+  }
   candidate.visionModel = server_.arg("vision_model");
   candidate.visionModel.trim();
   candidate.sttModel = server_.arg("stt_model");
@@ -609,6 +613,10 @@ String ConfigPortal::renderSettings(const String& notice) const {
     body += "<select hidden id='" + String(name) + "_pick' aria-label='Select installed model'></select>";
   };
   modelField("ai_model", "Chat model", settings.aiModel);
+  body += F("<label for='chat_pl_model'>Polish chat model (optional; blank = shared Chat model)</label>");
+  body += "<input id='chat_pl_model' name='chat_pl_model' maxlength='96' value='" +
+          htmlEscape(settings.polishChatModel) + "'>";
+  body += F("<select hidden id='chat_pl_model_pick' aria-label='Select installed Polish chat model'></select><p class='muted'>Direct LocalAI only. Try a multilingual non-thinking instruct model or a Polish-trained model. This does not change the English selection.</p>");
   modelField("vision_model", "Vision model", settings.visionModel);
   if (settings.usesLocalAi()) {
     body += F("<p class='muted'>Save up to eight model IDs per role (including the active one). The camera cycles through saved, installed models. Select from discovery or type exact IDs separated by commas.</p>");
@@ -641,7 +649,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
   body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
           htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the exact installed ID (official gallery: piper-pl_PL-gosia-medium-crispasr, including _PL; or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
+  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For a more natural Polish voice, install omnivoice-cpp (or omnivoice-cpp-hq) in LocalAI, select its exact ID and set Polish voice to default. The firmware sends a neutral feminine voice design. Existing Gosia IDs still work: piper-pl_PL-gosia-medium-crispasr or piper-pl-gosia. Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");
@@ -737,7 +745,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F(R"JS(
 (() => {
   const el = id => document.getElementById(id);
-  const fields = ['ai_model','vision_model','stt_model','tts_model','tts_play_model','tts_pl_model'];
+  const fields = ['ai_model','chat_pl_model','vision_model','stt_model','tts_model','tts_play_model','tts_pl_model'];
   const favorites = ['chat_favs','vision_favs'];
   const button = el('discover_models');
   const status = el('discovery_status');
@@ -799,7 +807,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
         pick.hidden = !result.models.length;
       });
       const speechField = el('assistant_language').value === 'pl' ? 'tts_pl_model' : (document.querySelector('input[name=playful_personality]').checked ? 'tts_play_model' : 'tts_model');
-      const activeFields = ['ai_model','vision_model','stt_model'];
+      const activeFields = [speechField === 'tts_pl_model' && el('chat_pl_model').value.trim() ? 'chat_pl_model' : 'ai_model','vision_model','stt_model'];
       if (document.querySelector('input[name=spoken_replies]').checked) activeFields.push(speechField);
       const missing = activeFields.filter(id => !result.models.includes(el(id).value));
       status.textContent = 'HTTP ' + result.status + ': compatible API detected. ' + result.models.length + ' model(s) listed. ' +

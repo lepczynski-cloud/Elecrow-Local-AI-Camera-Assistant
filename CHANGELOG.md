@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.5
+
+- isolate Polish chat selection from English; add an optional Polish-only chat model in Setup AP and check its actual health;
+- add neutral feminine OmniVoice support (`omnivoice-cpp` / `omnivoice-cpp-hq`); keep configured Gosia and custom voices until the user chooses another model;
+- simplify Polish prompts, correct spoken local Polish messages and remove basic markup from Polish TTS; retry valid empty Polish completions once;
+- fix Polish feedback timing by measuring the start of capture instead of completion of STT; keep the whole last spoken text, require sustained voice activity for automatic follow-ups and stop the microphone immediately when suspected feedback, silence artifacts or repeated clock/weather requests are detected;
+- preserve English prompts, voice settings, commands, game clips, hardware, dependencies, photos and Cloudflare-only installer.
+
 ## 0.9.4
 
 - correct the official Polish Gosia model ID to `piper-pl_PL-gosia-medium-crispasr`; resolve older aliases against installed model IDs without altering English or custom saved settings;

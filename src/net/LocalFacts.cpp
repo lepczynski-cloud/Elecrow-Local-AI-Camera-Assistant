@@ -300,7 +300,7 @@ String timeReply(const DeviceSettings& settings, bool playful) {
   if (!localtime_r(&now, &local)) return pl ? String("Nie mogę odczytać zegara.") : String("My clock is unavailable.");
   char clock[24];
   snprintf(clock, sizeof(clock), "%02d:%02d", local.tm_hour, local.tm_min);
-  String result = pl ? String("Ustawiona godzina lokalna to ") : String("My configured local time is ");
+  String result = pl ? String("Jest godzina ") : String("My configured local time is ");
   result += clock;
   result += ".";
   if (playful && !pl) {
@@ -327,7 +327,7 @@ String weatherReply(const DeviceSettings& settings, bool playful) {
   }
   const int temp = static_cast<int>(std::lround(reading.temperature));
   const Sky sky = classify(reading.code);
-  String result = pl ? String("Według Open-Meteo, ") : String("Open-Meteo reports for ");
+  String result = pl ? String("Aktualna pogoda, ") : String("Open-Meteo reports for ");
   result += settings.weatherPlace;
   result += ": "; result += String(temp);
   result += pl ? " stopni Celsjusza, " : " degrees Celsius, ";
