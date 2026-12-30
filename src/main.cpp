@@ -52,9 +52,6 @@ String previousConversationAnswer;
 // result. These values live only in RAM and never store recorded audio.
 String lastSpokenForEchoGuard;
 String lastHandledTranscriptKey;
-String lastPolishSpoken;
-uint32_t lastPolishSpeechEndedAt = 0;
-bool polishManualListen = false;
 uint32_t lastSpeechEndedAt = 0;
 uint32_t lastHandledTranscriptAt = 0;
 uint8_t suppressedEchoes = 0;
@@ -158,24 +155,20 @@ void logRuntime(const char* point) {
       static_cast<unsigned>(loopStackFreeBytes()));
 }
 
-bool polishLanguage() {
-  return settingsStore.current().assistantLanguage == AssistantLanguage::Polish;
-}
-
 String languageCode() {
-  return String(assistantLanguageCode(settingsStore.current().assistantLanguage));
+  return String("en");
 }
 
 String eventText(PersonalityEvent event) {
   const DeviceSettings& settings = settingsStore.current();
-  return personalityLine(event, settings.assistantLanguage, settings.playfulPersonality, esp_random());
+  return personalityLine(event, settings.playfulPersonality, esp_random());
 }
 
 String greetingText() { return eventText(PersonalityEvent::Greeting); }
 String idleFarewell() { return eventText(PersonalityEvent::Idle); }
 
 bool playfulEnglish() {
-  return !polishLanguage() && settingsStore.current().playfulPersonality;
+  return settingsStore.current().playfulPersonality;
 }
 
 bool spokenRepliesEnabled() {
@@ -185,17 +178,15 @@ bool spokenRepliesEnabled() {
 UiAssistantState assistantUiState() {
   const DeviceSettings& settings = settingsStore.current();
   UiAssistantState state;
-  state.model = settings.activeChatModel();
+  state.model = settings.aiModel;
   state.visionModel = settings.visionModel;
-  state.activeVoice = !settings.usesLocalAi() ? String("Gateway voice")
-      : polishLanguage() ? localAi.resolvedTtsModel(true)
-      : settings.activeTtsModel().indexOf("voicedesign") >= 0 ? String("Designed voice")
+  state.activeVoice = !settings.usesLocalAi() ? String("Gateway voice") : settings.activeTtsModel().indexOf("voicedesign") >= 0 ? String("Designed voice")
       : settings.activeTtsVoice();
   state.eventRemarks = settings.eventRemarks;
   state.modelNotice = modelNotice;
   state.speechNotice = speechNotice;
   state.directBackend = settings.usesLocalAi();
-  state.language = assistantLanguageName(settings.assistantLanguage);
+  state.language = "English";
   state.spokenReplies = settings.spokenReplies;
   state.playfulPersonality = playfulEnglish();
   state.continuousConversation = settings.continuousConversation;
@@ -453,7 +444,7 @@ bool refreshGateway(const bool showProgress) {
   else if (services.visionCheck) services.diagnostic += " | Vision check";
   if (!services.stt) services.diagnostic += " | STT missing";
   if (spokenRepliesEnabled()) {
-    if (!services.tts) services.diagnostic += " | TTS missing: " + localAi.resolvedTtsModel(polishLanguage());
+    if (!services.tts) services.diagnostic += " | TTS missing: " + localAi.resolvedTtsModel();
     else if (services.ttsCheck) services.diagnostic += " | " + speechNotice;
   }
   if (services.ai && services.vision && services.stt && services.tts &&
@@ -664,8 +655,7 @@ bool likelySpeakerEcho(const String& transcript, const String& spoken) {
   // previous sentence. They are valid user turns, not speaker feedback.
   static const char* interactive[] = {
       "tell me more", "go on", "keep going", "continue", "yes please",
-      "play again", "another joke", "say more", "more please",
-      "powiedz wiecej", "mow dalej", "kontynuuj", "tak prosze", "jeszcze jeden zart"};
+      "play again", "another joke", "say more", "more please"};
   for (const char* phrase : interactive) if (heard == phrase) return false;
 
   // A single common word such as "hello", "yes" or "more" must never be
@@ -716,56 +706,6 @@ bool likelySpeakerEcho(const String& transcript, const String& spoken) {
   return words <= 12U && content >= 3U && matched == content;
 }
 
-// Separate guard for Polish inflection, diacritics and common Whisper silence artifacts.
-String polishGuardKey(String text) {
-  text.replace("Ą", "ą"); text.replace("Ć", "ć"); text.replace("Ę", "ę");
-  text.replace("Ł", "ł"); text.replace("Ń", "ń"); text.replace("Ó", "ó");
-  text.replace("Ś", "ś"); text.replace("Ź", "ź"); text.replace("Ż", "ż");
-  text.replace("\r", " "); text.replace("\n", " "); text.replace("\t", " ");
-  text.replace("…", " "); text.replace("–", " "); text.replace("—", " ");
-  text.replace("„", " "); text.replace("”", " ");
-  return speechGuardKey(text);
-}
-bool polishSilenceArtifact(const String& heard) {
-  return heard == "dziekuje za uwage" || heard == "dziekuje za ogladanie" ||
-      heard == "dzieki za ogladanie" || heard == "do zobaczenia w nastepnym odcinku" ||
-      heard == "napisy stworzone przez spolecznosc amara org" || heard == "napisy amara org";
-}
-bool polishEcho(const String& heard, const String& spoken) {
-  if (!heard.length() || !spoken.length()) return false;
-  if (heard == spoken) return true;
-  // Short, deliberate answers and follow-ups may also occur in a prior reply.
-  static const char* useful[] = {"tak", "nie", "prosze", "tak prosze", "nie dziekuje", "mow dalej",
-      "powiedz wiecej", "kontynuuj", "jeszcze jeden zart", "jeszcze raz", "czesc", "hej", "dziekuje"};
-  for (const char* phrase : useful) if (heard == phrase) return false;
-  const String paddedHeard = " " + heard + " ";
-  const String paddedSpoken = " " + spoken + " ";
-  if (heard.indexOf(' ') >= 0 && (paddedSpoken.indexOf(paddedHeard) >= 0 ||
-      (spoken.length() >= 12 && paddedHeard.indexOf(paddedSpoken) >= 0))) return true;
-  static const char* stop[] = {"a","i","o","w","z","do","na","sie","to","jest","sa","co","czy","jak",
-      "ten","ta","te","nie","ze","po","za","od","dla","ja","ty","mnie","ciebie","moj","twoj"};
-  unsigned words=0, matched=0;
-  for (int start=0; start < static_cast<int>(heard.length());) {
-    int end = heard.indexOf(' ', start);
-    if (end < 0) end = heard.length();
-    const String word = heard.substring(start,end);
-    bool common = word.length() < 3;
-    for (const char* item : stop) if (word == item) common = true;
-    if (!common) { ++words; if (guardContainsWord(spoken,word)) ++matched; }
-    start = end+1;
-  }
-  return words >= 3 && matched >= 3 && matched * 5U >= words * 4U;
-}
-
-// Keep Polish speech plain and pronounceable without altering English or the displayed text.
-String polishSpeechText(String speech) {
-  speech.replace("**", ""); speech.replace("__", ""); speech.replace("`", "");
-  speech.replace("\r", " "); speech.replace("\n", " "); speech.replace("\t", " ");
-  while (speech.indexOf("  ") >= 0) speech.replace("  ", " ");
-  speech.trim();
-  return speech;
-}
-
 void rememberConversation(const String& question, const String& answer) {
   if (!voiceSessionActive || !question.length() || !answer.length()) return;
   previousConversationUser = boundedContext(question, app_config::CHAT_CONTEXT_QUESTION_BYTES);
@@ -784,20 +724,16 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
   // Keep normal replies in one natural WAV, without the old forced short first
   // chunk. Exceptional longer replies use bounded chunks. Never truncate the
   // text or start the mic before playback ends (unless the user takes the turn).
-  const bool plSpeech = polishLanguage();
-  String cleanedPolish;
-  if (plSpeech) cleanedPolish = polishSpeechText(text);
-  const String& spokenText = plSpeech ? cleanedPolish : text;
   size_t offset = 0;
   size_t limit = app_config::TTS_CHUNK_BYTES;
-  while (offset < spokenText.length()) {
-    const size_t end = speechChunkEnd(spokenText, offset, limit);
+  while (offset < text.length()) {
+    const size_t end = speechChunkEnd(text, offset, limit);
     if (end <= offset) {
       services.ttsCheck = true;
       speechNotice = "TTS: invalid text boundary.";
       return false;
     }
-    String speech = spokenText.substring(offset, end);
+    String speech = text.substring(offset, end);
     speech.trim();
     if (!speech.length()) { offset = end; continue; }
     // Touch/BOOT interrupts even between chunks. The HTTP request itself is
@@ -820,18 +756,13 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
       }
       Serial.println("[audio] local TTS unavailable: " + error);
       services.ttsCheck = true;
-      speechNotice = polishLanguage() ? String("PL TTS: ") + error : String("TTS: ") + error;
+      speechNotice = "TTS: " + error;
       services.diagnostic = speechNotice;
       return false;
     }
     Serial.printf("[latency] TTS chunk ready in %lu ms; text_bytes=%u\n",
                   static_cast<unsigned long>(millis() - started), static_cast<unsigned>(speech.length()));
-    const bool playbackOk = playAudioId(audioId, interrupted);
-    if (plSpeech) {
-      lastPolishSpoken = boundedContext(spokenText, 2000U);
-      lastPolishSpeechEndedAt = millis();
-    }
-    if (!playbackOk) return false;
+    if (!playAudioId(audioId, interrupted)) return false;
     // Keep only text, never audio. This blocks the speaker or a stale STT
     // result from feeding the same answer back into continuous conversation.
     lastSpokenForEchoGuard = boundedContext(speech, app_config::CHAT_CONTEXT_ANSWER_BYTES);
@@ -871,9 +802,9 @@ void processRemark() {
       (pendingRemark != PersonalityEvent::Boot && !playfulEnglish())) return;
   const bool boot = pendingRemark == PersonalityEvent::Boot;
   const bool playful = playfulEnglish();
-  uint32_t bootHistory = boot ? settingsStore.loadBootReplyHistory(playful, settings.assistantLanguage) : 0U;
+  uint32_t bootHistory = boot ? settingsStore.loadBootReplyHistory(playful) : 0U;
   const String line = boot
-      ? bootPersonalityLine(settings.assistantLanguage, playful, esp_random(), bootHistory)
+      ? bootPersonalityLine(playful, esp_random(), bootHistory)
       : eventText(pendingRemark);
   if (!line.length()) return;
   busy = true;
@@ -882,7 +813,7 @@ void processRemark() {
   // Shorter socket inactivity timeout for incidental comments; ordinary speech
   // retains the existing timeout. VoiceDesign may need longer on first load.
   const bool spoken = speakText(line, interrupted, boot ? 0 : 12000);
-  if (boot && spoken && !settingsStore.saveBootReplyHistory(playful, settings.assistantLanguage, bootHistory)) {
+  if (boot && spoken && !settingsStore.saveBootReplyHistory(playful, bootHistory)) {
     Serial.println("[voice] could not persist startup reply history");
   }
   busy = false;
@@ -893,25 +824,16 @@ void processRemark() {
 void syncSelectedTts() {
   if (!settingsStore.current().usesLocalAi()) return;
   services.tts = gatewayReady && localAi.hasModelList() &&
-      localAi.isModelListed(localAi.resolvedTtsModel(polishLanguage()));
+      localAi.isModelListed(localAi.resolvedTtsModel());
   services.ttsCheck = false;
   speechNotice = services.tts ? "Test the selected voice." : "Check TTS model in Setup AP.";
-  if (polishLanguage()) speechNotice = services.tts
-      ? String("PL: Test selected voice.")
-      : String("PL TTS missing. Setup AP > Detect LocalAI.");
 }
 
 void scheduleNextVoiceListen(const uint32_t delayMs =
                                  app_config::CONTINUOUS_LISTEN_DELAY_MS) {
   if (!voiceSessionActive) return;
   voiceListenScheduled = true;
-  uint32_t wait = delayMs;
-  if (polishLanguage() && lastPolishSpeechEndedAt) {
-    const uint32_t elapsed = millis() - lastPolishSpeechEndedAt;
-    // Let amplifier/room decay finish before enabling the microphone again.
-    if (elapsed < 2200U) wait = std::max<uint32_t>(wait, 2200U - elapsed);
-  }
-  voiceListenAt = millis() + wait;
+  voiceListenAt = millis() + delayMs;
   display.setConversationStatus("Next question soon", true);
 }
 
@@ -958,7 +880,7 @@ void completeVoiceTurn(const bool interrupted, const bool speechOk) {
   } else {
     stopVoiceSession();
     display.setConversationStatus(interrupted ? "Mic off | Speech stopped"
-                                      : !speechOk ? (polishLanguage() ? speechNotice : String("TTS failed | Ask again"))
+                                      : !speechOk ? "TTS failed | Ask again"
                                                   : "Mic off | Ask again", false);
   }
 }
@@ -972,9 +894,7 @@ void presentAssistantResponse(const AssistantResponse& response,
   lastConversationKind = kind;
   const bool isVoice = kind == ConversationKind::Voice;
   if (isVoice) {
-    if (!polishLanguage() || !response.polishTranslationFailed)
-      rememberConversation(response.transcript, response.text);
-    else clearConversationContext();
+    rememberConversation(response.transcript, response.text);
     lastTurnWasInference = true;
   }
   // Never wait for TTS generation or playback before displaying the answer.
@@ -985,16 +905,14 @@ void presentAssistantResponse(const AssistantResponse& response,
   display.setConversationStatus(willSpeak ? "Preparing speech..." : "Local AI answer",
                                 isVoice && voiceSessionActive);
   bool interrupted = false;
-  const bool speechOk = polishLanguage() && response.polishTranslationFailed
-      ? speakText("Nie udało mi się przetłumaczyć odpowiedzi. Oryginał jest na ekranie.", interrupted)
-      : speakText(response.text, interrupted);
+  const bool speechOk = speakText(response.text, interrupted);
   if (isVoice) {
     completeVoiceTurn(interrupted, speechOk);
   } else {
     busy = false;
     if (interrupted && speechBackRequested) { showHome(); return; }
     noteInteraction();
-    display.setConversationStatus(interrupted ? "Speech stopped | Text ready" : !speechOk ? (polishLanguage() ? speechNotice : String("TTS failed | Text ready")) : "Local AI answer", false);
+    display.setConversationStatus(interrupted ? "Speech stopped | Text ready" : !speechOk ? "TTS failed | Text ready" : "Local AI answer", false);
   }
 }
 
@@ -1085,13 +1003,6 @@ void runAssistantQuery(const String& imageId, const String& transcript,
   prompt += app_config::VIVI_IDENTITY_PROMPT;
   if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
   if (voiceTextTurn) prompt += " Answer now. Do not offer future actions or invent confirmations.";
-  if (polishLanguage()) {
-    // Build Polish requests independently; don't make a small multilingual
-    // model follow a long English instruction with a Polish suffix.
-    prompt = String(app_config::POLISH_IDENTITY_PROMPT) +
-        (hasImage ? app_config::POLISH_VISION_PROMPT : detailed ? app_config::POLISH_DETAIL_PROMPT
-                                                             : app_config::POLISH_VOICE_PROMPT);
-  }
   AssistantResponse response;
   String error;
   const uint32_t started = millis();
@@ -1100,7 +1011,7 @@ void runAssistantQuery(const String& imageId, const String& transcript,
   if (!localAi.ask(imageId, transcript, prompt,
                    hasImage && localAi.usesLocalAi()
                        ? settingsStore.current().visionModel
-                       : settingsStore.current().activeChatModel(), languageCode(),
+                       : settingsStore.current().aiModel, languageCode(),
                    false, response, error,
                    voiceTextTurn && voiceSessionActive ? previousConversationUser : String(),
                    voiceTextTurn && voiceSessionActive ? previousConversationAnswer : String())) {
@@ -1110,25 +1021,13 @@ void runAssistantQuery(const String& imageId, const String& transcript,
     // Wi-Fi loss is the only immediate reason to clear all service flags.
     updateServiceStateFromRuntime();
     services.diagnostic = (hasImage ? String("Vision: ") : String("Chat: ")) + error;
-    if (polishLanguage()) services.diagnostic = (hasImage ? String("PL Vision [") + settingsStore.current().visionModel : String("PL Chat [") + settingsStore.current().activeChatModel()) + "]: " + error;
     Serial.println("[assistant] " + services.diagnostic);
     stopVoiceSession();
     busy = false;
     lastConversationKind = kind;
-    display.showConversation(transcript,
-                             polishLanguage() ? services.diagnostic : error,
+    display.showConversation(transcript, error,
                              kind == ConversationKind::Voice ? "Ask again" : "New view",
                              "Model check | Mic off");
-    // In Polish mode, a working TTS can explain a failed inference without
-    // pretending the chat succeeded. Never reopen the mic or read raw errors.
-    if (polishLanguage() && gatewayReady && services.tts && spokenRepliesEnabled() && controls.volume > 0) {
-      busy = true;
-      bool interrupted = false;
-      speakText("Nie udało mi się uzyskać odpowiedzi. Sprawdź komunikat na ekranie.", interrupted);
-      busy = false;
-      if (interrupted && speechBackRequested) { showHome(); return; }
-      display.setConversationStatus("Model check | Mic off", false);
-    }
     noteInteraction();
     return;
   }
@@ -1281,13 +1180,12 @@ void startVoiceConversation(const bool playGreeting) {
   unclearTranscripts = 0;
   lastHandledTranscriptKey = "";
   lastHandledTranscriptAt = 0;
-  if (polishLanguage()) polishManualListen = !playGreeting;
   suppressedEchoes = 0;
   idleNudges = 0;
   lastConversationKind = ConversationKind::Voice;
   if (playGreeting) {
     const String greeting = greetingText();
-    rememberConversation(polishLanguage() ? String("Zacznij rozmowę.") : String("Start a conversation."), greeting);
+    rememberConversation(String("Start a conversation."), greeting);
     const bool willSpeak = spokenRepliesEnabled() && controls.volume > 0;
     display.showConversation("", greeting, "Ask again",
                              willSpeak ? "Preparing greeting..." : "Ready for your question");
@@ -1343,7 +1241,6 @@ String companionLocalAnswer(CompanionIntent intent) {
   const DeviceSettings& settings = settingsStore.current();
   switch (intent) {
     case CompanionIntent::Identity:
-      if (polishLanguage()) return "Jestem Vivi, twoją osobistą asystentką na ESP32. Mam głos i kamerę, ale nie jestem człowiekiem.";
       if (playfulEnglish()) {
         switch (esp_random()%3U) {
           case 0: return "I'm Vivi, your very personal desk assistant. All circuits, no human body, and a rather delightful attitude.";
@@ -1353,15 +1250,13 @@ String companionLocalAnswer(CompanionIntent intent) {
       }
       return "I'm Vivi, your local ESP32 desk assistant, with a camera and a voice. I'm not a human.";
     case CompanionIntent::Capabilities: {
-      if (polishLanguage()) return String("Jestem Vivi. Mogę rozmawiać, analizować zdjęcia, opowiadać żarty, podawać godzinę, losować liczby, liczyć, uruchomić grę oraz sterować światłem, jasnością i głośnością. ") +
-          (settings.weatherEnabled ? "Sprawdzam także aktualną pogodę." : "Pogodę możesz włączyć w ustawieniach.");
       String text = "I can chat, look at confirmed pictures, tell jokes, check the time, play Quick Touch, pick numbers, do basic maths, and control my lights, brightness, volume and standby.";
       text += settings.weatherEnabled ? " I can check the weather too." : " Enable weather in setup for current conditions.";
       if (playfulEnglish()) text += " Quite a catch, aren't I?";
       return text;
     }
     case CompanionIntent::Joke:
-      return companionJoke(settings.assistantLanguage, playfulEnglish(), esp_random());
+      return companionJoke(playfulEnglish(), esp_random());
     case CompanionIntent::Clock:
     case CompanionIntent::Weather:
       if (!local_facts::clockValid() && clientReady && WiFi.status() == WL_CONNECTED) {
@@ -1372,8 +1267,7 @@ String companionLocalAnswer(CompanionIntent intent) {
       display.setConversationStatus("Checking weather...", voiceSessionActive);
       return local_facts::weatherReply(settings, playfulEnglish());
     case CompanionIntent::Forecast:
-      return polishLanguage() ? String("Na razie znam tylko aktualną pogodę dla ustawionej lokalizacji, nie prognozę.") :
-          String("I can check current weather for the configured location, not a future forecast. I'm witty, not psychic.");
+      return String("I can check current weather for the configured location, not a future forecast. I'm witty, not psychic.");
     default: return "";
   }
 }
@@ -1387,9 +1281,7 @@ void offerChoice(CompanionOffer offer, bool idle) {
   deferredChoiceAction = UiAction::None;
   busy = true;
   const bool lastChance = idle && idleNudges >= 2;
-  String question = (polishLanguage() && offer == CompanionOffer::Game)
-      ? String("Chcesz zagrać w krótką grę zręcznościową po angielsku? Dotknij Yes lub No.")
-      : lastChance ? companionLastChanceText(offer, esp_random())
+  String question = lastChance ? companionLastChanceText(offer, esp_random())
                    : companionOfferText(offer, playfulEnglish(), esp_random());
   display.showCompanionChoice(lastChance ? "LAST CHANCE" : idle ? "STILL HERE?" : "VIVI ASKS", question);
   choiceSpeaking = true;
@@ -1704,33 +1596,28 @@ void updateReflexGame() {
 // Translate a narrowly parsed local integer command to a concise spoken reply.
 bool localNumberAnswer(const String& transcript, String& answer) {
   String text=transcript;
-  text.replace("ą","a"); text.replace("ć","c"); text.replace("ę","e"); text.replace("ł","l");
-  text.replace("ń","n"); text.replace("ó","o"); text.replace("ś","s"); text.replace("ź","z"); text.replace("ż","z");
-  text.replace("Ą","a"); text.replace("Ć","c"); text.replace("Ę","e"); text.replace("Ł","l");
-  text.replace("Ń","n"); text.replace("Ó","o"); text.replace("Ś","s"); text.replace("Ź","z"); text.replace("Ż","z");
   text.replace("’","'");
   using namespace number_commands;
   const Answer result=handle(std::string(text.c_str()),numberMemory,esp_random);
-  const bool pl=polishLanguage(), playful=playfulEnglish();
+  const bool playful=playfulEnglish();
   const String value=String(result.value);
   switch(result.result) {
     case Result::NotHandled: return false;
     case Result::Picked:
-      answer=pl ? "Wylosowałam " + value + "." : "I picked " + value + (playful ? ". Your move, darling." : "."); break;
+      answer="I picked " + value + (playful ? ". Your move, darling." : "."); break;
     case Result::Calculated:
-      answer=pl ? "Wynik to " + value + "." : "Now it's " + value + (playful ? ". Look at us, doing maths together." : "."); break;
+      answer="Now it's " + value + (playful ? ". Look at us, doing maths together." : "."); break;
     case Result::Remembered:
-      answer=pl ? "Moja ostatnia liczba to " + value + "." : "My last number is " + value + "."; break;
+      answer="My last number is " + value + "."; break;
     case Result::NoNumber:
-      answer=pl ? "Najpierw poproś mnie o wylosowanie liczby." : "Ask me to pick a number first."; break;
+      answer="Ask me to pick a number first."; break;
     case Result::BadRange:
-      answer=pl ? "Podaj prawidłowy zakres liczb całkowitych." : "Give me a valid integer range, for example between 1 and 100."; break;
+      answer="Give me a valid integer range, for example between 1 and 100."; break;
     case Result::BadOperation:
-      answer=pl ? "Nie zmieniłam ostatniej liczby. Powiedz na przykład: dodaj trzy do niej." :
-          (playful ? "I kept my last number safe. Try: add three to it, darling." :
+      answer=(playful ? "I kept my last number safe. Try: add three to it, darling." :
                      "I kept the last number. Try: add three to it."); break;
     default:
-      answer=pl ? "Obsługuję wyniki całkowite od minus miliona do miliona, bez dzielenia przez zero." : "I can do whole-number results within a million, but no dividing by zero."; break;
+      answer="I can do whole-number results within a million, but no dividing by zero."; break;
   }
   return true;
 }
@@ -1752,14 +1639,8 @@ void listenForOneUtterance() {
     return;
   }
   display.setConversationStatus("Listening | Mic on", true, true);
-  const bool plCapture = polishLanguage();
-  const bool plAutomatic = plCapture && !polishManualListen;
-  polishManualListen = false;
-  const uint32_t captureStartedAt = millis();
-  const bool plAfterSpeech = plAutomatic && lastPolishSpeechEndedAt != 0 &&
-      captureStartedAt - lastPolishSpeechEndedAt <= 45000U;
   const AudioCaptureResult capture = audio.captureUtterance(
-      recordedWav, error, userCancelCallback, audioLevelCallback, nullptr, plAutomatic);
+      recordedWav, error, userCancelCallback, audioLevelCallback, nullptr);
   if (capture == AudioCaptureResult::Cancelled) {
     finishVoiceSession();
     return;
@@ -1786,7 +1667,7 @@ void listenForOneUtterance() {
     Serial.println("[voice] transcription rejected: " + error);
     if (error != "No clear speech was recognized by LocalAI." &&
         error != "No clear speech was recognized.") {
-      showRecoverableError(polishLanguage() ? String("STT (polski): ") + error : error);
+      showRecoverableError(error);
       return;
     }
     ++unclearTranscripts;
@@ -1810,26 +1691,7 @@ void listenForOneUtterance() {
                 static_cast<unsigned>(transcript.length()));
 
   const uint32_t transcriptNow = millis();
-  const String transcriptKey = plCapture ? polishGuardKey(transcript) : speechGuardKey(transcript);
-  if (plCapture) {
-    const bool echo = plAfterSpeech && polishEcho(transcriptKey, polishGuardKey(lastPolishSpoken));
-    const bool duplicate = plAutomatic && lastHandledTranscriptKey.length() &&
-        transcriptKey == lastHandledTranscriptKey && transcriptKey != "tak" && transcriptKey != "nie" &&
-        transcriptKey != "powiedz wiecej" && transcriptKey != "mow dalej" && transcriptKey != "jeszcze raz";
-    // Repeated clock/weather commands may differ by one STT word. Compare only these
-    // two narrowly defined local intents, never arbitrary questions or jokes.
-    const CompanionIntent currentIntent = companionIntent(transcriptKey, "");
-    const CompanionIntent oldIntent = companionIntent(lastHandledTranscriptKey, "");
-    const bool repeatedFact = plAfterSpeech && lastHandledTranscriptKey.length() &&
-        (currentIntent == CompanionIntent::Clock || currentIntent == CompanionIntent::Weather) &&
-        currentIntent == oldIntent;
-    if (plAutomatic && (echo || duplicate || repeatedFact || polishSilenceArtifact(transcriptKey))) {
-      Serial.println("[voice] Polish feedback/silence blocked; mic off");
-      finishVoiceSession();
-      display.setConversationStatus("PL: echo blocked | Ask again", false);
-      return;
-    }
-  }
+  const String transcriptKey = speechGuardKey(transcript);
   const bool recentSpeakerOutput = lastSpeechEndedAt != 0 &&
       transcriptNow - lastSpeechEndedAt <= app_config::SPEECH_ECHO_GUARD_MS;
   const bool speakerEcho = recentSpeakerOutput &&
@@ -1837,7 +1699,7 @@ void listenForOneUtterance() {
   const bool duplicateTranscript = lastHandledTranscriptAt != 0 &&
       transcriptNow - lastHandledTranscriptAt <= app_config::DUPLICATE_TRANSCRIPT_GUARD_MS &&
       transcriptKey.length() && transcriptKey == lastHandledTranscriptKey;
-  if (!plCapture && (speakerEcho || duplicateTranscript)) {
+  if (speakerEcho || duplicateTranscript) {
     ++suppressedEchoes;
     Serial.printf("[voice] suppressed %s transcript: %s\n",
                   speakerEcho ? "speaker-echo" : "duplicate", transcript.c_str());
@@ -1857,19 +1719,7 @@ void listenForOneUtterance() {
   Serial.println("[voice] transcript: " + transcript);
   noteInteraction();
 
-  String polishCommand;
-  const bool pl = polishLanguage();
-  if (pl) {
-    // Arduino String::toLowerCase handles ASCII, not UTF-8 Polish capitals.
-    polishCommand = transcript;
-    polishCommand.replace("Ą", "ą"); polishCommand.replace("Ć", "ć");
-    polishCommand.replace("Ę", "ę"); polishCommand.replace("Ł", "ł");
-    polishCommand.replace("Ń", "ń"); polishCommand.replace("Ó", "ó");
-    polishCommand.replace("Ś", "ś"); polishCommand.replace("Ź", "ź");
-    polishCommand.replace("Ż", "ż");
-  }
-  const String& commandTranscript = pl ? polishCommand : transcript;
-  if (isStopConversationIntent(commandTranscript)) {
+  if (isStopConversationIntent(transcript)) {
     stopVoiceSession();
     presentLocalVoiceResult(transcript, idleFarewell());
     return;
@@ -1877,22 +1727,22 @@ void listenForOneUtterance() {
 
   // Explicit local tools take precedence over fuzzy hardware matching and
   // chat. They report the actual outcome, not a model's imagined action.
-  const CompanionIntent intent = companionIntent(commandTranscript, previousConversationAnswer);
+  const CompanionIntent intent = companionIntent(transcript, previousConversationAnswer);
   if (intent != CompanionIntent::None &&
       (intent == CompanionIntent::Capabilities || intent == CompanionIntent::Identity ||
-       intent == CompanionIntent::Game || !isVisionIntent(commandTranscript))) {
+       intent == CompanionIntent::Game || !isVisionIntent(transcript))) {
     if (intent == CompanionIntent::Game) { openGame(); startReflexGame(); }
     else presentLocalVoiceResult(transcript, companionLocalAnswer(intent));
     return;
   }
   String numericAnswer;
-  if (!isVisionIntent(commandTranscript) && localNumberAnswer(commandTranscript,numericAnswer)) {
+  if (!isVisionIntent(transcript) && localNumberAnswer(transcript,numericAnswer)) {
     presentLocalVoiceResult(transcript,numericAnswer);
     return;
   }
 
   DeviceCommand command;
-  if (parseDeviceCommand(commandTranscript, settingsStore.current().assistantLanguage, command)) {
+  if (parseDeviceCommand(transcript, command)) {
     bool standbyRequested = false;
     applyVoiceDeviceCommand(command, standbyRequested);
     Serial.printf("[controls] voice command accepted confidence=%u approximate=%s\n",
@@ -1906,7 +1756,7 @@ void listenForOneUtterance() {
     return;
   }
 
-  if (includeCameraInVoice || isVisionIntent(commandTranscript)) {
+  if (includeCameraInVoice || isVisionIntent(transcript)) {
     busy = false;
     captureForConfirmation(PendingCapturePurpose::Voice, transcript);
     return;
@@ -1915,7 +1765,7 @@ void listenForOneUtterance() {
   // Local replies never go to the LLM, and never override explicit vision or
   // hardware intents. STT and optional TTS still use the configured server.
   String quickAnswer;
-  if (quickAssistantReply(commandTranscript, settingsStore.current().assistantLanguage,
+  if (quickAssistantReply(transcript,
                           settingsStore.current().playfulPersonality,
                           esp_random(), quickAnswer)) {
     presentLocalVoiceResult(transcript, quickAnswer);
@@ -1989,15 +1839,13 @@ void setControlAndRedraw(const UiAction action) {
 }
 
 bool updateAssistantPreferences(const String& model,
-                                const AssistantLanguage language,
                                 const bool continuousConversation,
                                 const bool visionAutoApply,
                                 const uint8_t standbyMinutes) {
   String error;
   const bool modelChanged = model != settingsStore.current().aiModel;
-  const bool languageChanged = language != settingsStore.current().assistantLanguage;
   if (!settingsStore.saveAssistantPreferences(
-          model, language, continuousConversation, visionAutoApply,
+          model, continuousConversation, visionAutoApply,
           standbyMinutes, error)) {
     Serial.println("[settings] assistant preference save failed: " + error);
     return false;
@@ -2009,23 +1857,6 @@ bool updateAssistantPreferences(const String& model,
     clientReady = localAi.begin(settingsStore.current(), error);
     gatewayReady = false;
     refreshGateway(false);
-  } else if (languageChanged) {
-    clearConversationContext();
-    localAi.applyLanguage(language);
-    // Reset the previous language's transient diagnostics, not any saved setting.
-    services.chatCheck = false;
-    lastChatError = "";
-    if (modelNotice == "Polish chat: edit optional model in Setup AP") modelNotice = "Add favorites in Setup AP";
-    // The independently selected Polish chat model has its own health result.
-    if (settingsStore.current().usesLocalAi() && settingsStore.current().polishChatModel.length()) {
-      refreshGateway(false);
-    }
-    if (language == AssistantLanguage::Polish && settingsStore.current().usesLocalAi() &&
-        clientReady && WiFi.status() == WL_CONNECTED &&
-        (!localAi.hasModelList() || !localAi.isModelListed(localAi.resolvedTtsModel(true)))) {
-      refreshGateway(false);
-    }
-    syncSelectedTts();
   }
   return true;
 }
@@ -2044,16 +1875,12 @@ void cycleModel() {
   updateAssistantPreferences(
       DeviceSettingsStore::allowedModelAt(
           static_cast<uint8_t>((currentIndex + 1U) % count)),
-      current.assistantLanguage, current.continuousConversation,
+      current.continuousConversation,
       current.visionAutoApply, current.standbyMinutes);
 }
 
 bool cycleSavedModel(const bool vision) {
   const DeviceSettings& current = settingsStore.current();
-  if (!vision && polishLanguage()) {
-    modelNotice = "Polish chat: edit optional model in Setup AP";
-    return false;
-  }
   const String active = vision ? current.visionModel : current.aiModel;
   const String list = vision ? current.visionFavorites : current.chatFavorites;
   String next = active;
@@ -2094,7 +1921,7 @@ void cycleStandbyTimeout() {
     }
   }
   updateAssistantPreferences(
-      current.aiModel, current.assistantLanguage,
+      current.aiModel,
       current.continuousConversation, current.visionAutoApply,
       values[(index + 1U) % valueCount]);
 }
@@ -2348,19 +2175,6 @@ void processUiAction(const UiAction action) {
       display.showNetworkSettings(WiFi.localIP().toString(),
                                   localAi.gatewayDescription(), services);
       break;
-    case UiAction::ToggleLanguage: {
-      const DeviceSettings current = settingsStore.current();
-      const AssistantLanguage next =
-          current.assistantLanguage == AssistantLanguage::English
-              ? AssistantLanguage::Polish
-              : AssistantLanguage::English;
-      const bool saved = updateAssistantPreferences(
-          current.aiModel, next, current.continuousConversation,
-          current.visionAutoApply, current.standbyMinutes);
-      display.showAssistantSettings(assistantUiState());
-      if (saved) queueRemark(PersonalityEvent::Saved);
-      break;
-    }
     case UiAction::OpenModelSettings:
       if (settingsStore.current().usesLocalAi()) display.showModelSettings(assistantUiState());
       else runConfigPortal("Gateway configuration");
@@ -2406,8 +2220,7 @@ void processUiAction(const UiAction action) {
         bool interrupted = false;
         const String test = playfulEnglish()
             ? eventText(PersonalityEvent::Profile)
-            : polishLanguage() ? String("Cześć. To jest test głosu.")
-                               : String("Hello. This is a voice test.");
+            : String("Hello. This is a voice test.");
         speakText(test, interrupted);
         busy = false;
         noteInteraction();
@@ -2417,11 +2230,6 @@ void processUiAction(const UiAction action) {
     }
     case UiAction::ToggleSpokenReplies:
     case UiAction::TogglePersonality: {
-      if (action == UiAction::TogglePersonality && polishLanguage()) {
-        speechNotice = "Polish uses one neutral voice.";
-        display.showSpeechSettings(assistantUiState());
-        break;
-      }
       const DeviceSettings& current = settingsStore.current();
       const bool spoken = action == UiAction::ToggleSpokenReplies
                               ? !current.spokenReplies : current.spokenReplies;
@@ -2459,7 +2267,7 @@ void processUiAction(const UiAction action) {
     case UiAction::ToggleContinuous: {
       const DeviceSettings current = settingsStore.current();
       const bool saved = updateAssistantPreferences(
-          current.aiModel, current.assistantLanguage,
+          current.aiModel,
           !current.continuousConversation, current.visionAutoApply,
           current.standbyMinutes);
       display.showBehaviorSettings(assistantUiState());
@@ -2469,7 +2277,7 @@ void processUiAction(const UiAction action) {
     case UiAction::ToggleVisionAutoApply: {
       const DeviceSettings current = settingsStore.current();
       const bool saved = updateAssistantPreferences(
-          current.aiModel, current.assistantLanguage,
+          current.aiModel,
           current.continuousConversation, !current.visionAutoApply,
           current.standbyMinutes);
       display.showBehaviorSettings(assistantUiState());
@@ -2488,11 +2296,8 @@ void processUiAction(const UiAction action) {
         display.showBusy("HEALTH", "Testing selected chat model...");
         AssistantResponse probe;
         String error;
-        const bool ok = polishLanguage()
-            ? localAi.ask("", "Napisz tylko: gotowe.", "Odpowiedz jednym słowem po polsku.",
-                settingsStore.current().activeChatModel(), "pl", false, probe, error)
-            : localAi.ask("", "Reply with OK.", "Reply with one word only.",
-                settingsStore.current().aiModel, "en", false, probe, error);
+        const bool ok = localAi.ask("", "Reply with OK.", "Reply with one word only.",
+            settingsStore.current().aiModel, "en", false, probe, error);
         services.chatCheck = !ok;
         lastChatError = ok ? String() : error;
         services.diagnostic = ok ? String("Chat inference OK; API/models listed") : String("Chat: ") + error;

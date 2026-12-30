@@ -14,7 +14,6 @@ struct AssistantResponse {
   String requestId;
   String model;
   String language;
-  bool polishTranslationFailed = false;
 };
 
 struct GatewayCapabilities {
@@ -38,9 +37,8 @@ class LocalAiClient {
   int lastHttpStatus() const { return lastHttpStatus_; }
   bool hasModelList() const { return modelListValid_; }
   bool isModelListed(const String& model) const;
-  String resolvedTtsModel(bool polish) const;
+  String resolvedTtsModel() const;
   void applyVoiceProfile(bool playful) { settings_.playfulPersonality = playful; }
-  void applyLanguage(AssistantLanguage language) { settings_.assistantLanguage = language; }
 
   bool uploadImage(const uint8_t* data, size_t size, String& blobId,
                    String& error);

@@ -109,7 +109,6 @@ enum class UiAction : uint8_t {
   TestSpeaker,
   TestSpeech,
   OpenNetworkSettings,
-  ToggleLanguage,
   NextModel,
   ToggleContinuous,
   ToggleSpokenReplies,

@@ -5,19 +5,6 @@
 
 #include <cstdint>
 
-enum class AssistantLanguage : uint8_t {
-  English = 0,
-  Polish = 1,
-};
-
-inline const char* assistantLanguageCode(const AssistantLanguage language) {
-  return language == AssistantLanguage::Polish ? "pl" : "en";
-}
-
-inline const char* assistantLanguageName(const AssistantLanguage language) {
-  return language == AssistantLanguage::Polish ? "Polish" : "English";
-}
-
 enum class AiBackend : uint8_t {
   LocalAi = 0,
   LocalVisionGateway = 1,
@@ -64,20 +51,13 @@ struct DeviceSettings {
   uint8_t rgbLastPreset = 1;
 
   String aiModel = "gemma-4-e2b-it-qat-q4_0";  // General text chat
-  String polishChatModel;  // Optional override in direct LocalAI mode; empty = shared chat
-  const String& activeChatModel() const {
-    return backend == AiBackend::LocalAi && assistantLanguage == AssistantLanguage::Polish &&
-        polishChatModel.length() ? polishChatModel : aiModel;
-  }
   String visionModel = "moondream2-20250414";  // Requests containing a frame
   String sttModel = "whisper-1";
   String ttsModel = "pocket-tts";  // Neutral English model
-  String playfulTtsModel = "pocket-tts";
-  String ttsVoice = "eponine";  // Playful English profile
+  String playfulTtsModel = "qwen3-tts-cpp-1.7b-voicedesign";
+  String ttsVoice = "default";  // Playful English profile
   String playfulVoiceInstructions;  // Optional override, empty = firmware default
   String neutralTtsVoice = "alba";
-  String polishTtsModel = "piper-pl_PL-gosia-medium-crispasr";
-  String polishTtsVoice = "default";  // Use the Polish model's own speaker
   bool eventRemarks = true;  // Boot introduction and optional Playful UI remarks
   bool conversationOffers = true; // English Vivi touch choices and bounded idle nudges
   String clockTimezone = "CET-1CEST,M3.5.0,M10.5.0/3"; // Poland, including DST
@@ -88,19 +68,12 @@ struct DeviceSettings {
   String weatherLongitude;
   String chatFavorites;   // canonical comma-separated IDs, includes selected model
   String visionFavorites;
-  const String& ttsModelForLanguage(bool polish) const {
-    return polish ? polishTtsModel : (playfulPersonality ? playfulTtsModel : ttsModel);
-  }
-  const String& ttsVoiceForLanguage(bool polish) const {
-    return polish ? polishTtsVoice : (playfulPersonality ? ttsVoice : neutralTtsVoice);
-  }
   const String& activeTtsModel() const {
-    return ttsModelForLanguage(assistantLanguage == AssistantLanguage::Polish);
+    return playfulPersonality ? playfulTtsModel : ttsModel;
   }
   const String& activeTtsVoice() const {
-    return ttsVoiceForLanguage(assistantLanguage == AssistantLanguage::Polish);
+    return playfulPersonality ? ttsVoice : neutralTtsVoice;
   }
-  AssistantLanguage assistantLanguage = AssistantLanguage::English;
   bool spokenReplies = true;
   bool playfulPersonality = true;
   bool continuousConversation = true;
@@ -123,7 +96,6 @@ class DeviceSettingsStore {
   bool saveControls(uint8_t brightness, uint8_t volume, bool whiteLed,
                     uint8_t rgbPreset, String& error);
   bool saveAssistantPreferences(const String& aiModel,
-                                AssistantLanguage language,
                                 bool continuousConversation,
                                 bool visionAutoApply,
                                 uint8_t standbyMinutes,
@@ -136,8 +108,8 @@ class DeviceSettingsStore {
                                uint8_t step);
   static constexpr uint8_t MAX_SAVED_MODELS = 8;
 
-  uint32_t loadBootReplyHistory(bool playful, AssistantLanguage language) const;
-  bool saveBootReplyHistory(bool playful, AssistantLanguage language, uint32_t history);
+  uint32_t loadBootReplyHistory(bool playful) const;
+  bool saveBootReplyHistory(bool playful, uint32_t history);
   bool saveEventRemarks(bool enabled, String& error);
   bool saveSpeechPreferences(bool spokenReplies, bool playfulPersonality,
                              String& error);

@@ -7,11 +7,6 @@ namespace {
 String normalized(const String& input) {
   String value = input;
   value.toLowerCase();
-  value.replace("ą", "a"); value.replace("ć", "c");
-  value.replace("ę", "e"); value.replace("ł", "l");
-  value.replace("ń", "n"); value.replace("ó", "o");
-  value.replace("ś", "s"); value.replace("ź", "z");
-  value.replace("ż", "z");
   value.replace("%", " percent ");
   value.replace("r g b", "rgb");
   value.replace("r b g", "rgb");
@@ -102,53 +97,56 @@ bool looksLikeCurrentTimeRequest(const String& value) {
   const char* visualWords[] = {"image", "picture", "photo", "frame", "camera", "screen"};
   if (containsAnyWord(value, visualWords, sizeof(visualWords) / sizeof(*visualWords))) return false;
 
-  const char* scheduledWords[] = {"tomorrow", "yesterday", "meeting", "movie", "train", "flight",
-      "appointment", "event", "show", "alarm", "timer", "deadline", "start", "starts", "begin",
-      "begins", "finish", "arrive", "does", "will", "did", "when", "jutro", "wczoraj", "spotkanie",
-      "pociag", "lot", "film", "zaczyna", "konczy"};
+  const char* scheduledWords[] = {
+      "tomorrow", "yesterday", "meeting", "movie", "film", "train", "flight", "appointment", "event", "show", "alarm",
+      "timer", "deadline", "start", "starts", "begin", "begins", "finish", "arrive", "does", "will", "did", "when",
+  };
   const bool scheduled = containsAnyWord(value, scheduledWords, sizeof(scheduledWords) / sizeof(*scheduledWords));
 
-  const char* direct[] = {"what time is it", "whats the time", "what is the time", "tell me what time it is",
-      "tell me the time", "give me the time", "can i have the time", "can you check the time",
-      "can you tell me what time it is", "could you tell me what time it is", "current time", "local time",
-      "time right now", "time now", "time in poland", "ktora godzina", "jaka jest godzina", "jaka godzina",
-      "podaj godzine", "powiedz mi godzine", "powiedz ktora jest godzina", "aktualna godzina", "aktualny czas"};
+  const char* direct[] = {
+      "what time is it", "whats the time", "what is the time", "tell me what time it is", "tell me the time",
+      "give me the time", "can i have the time", "can you check the time", "can you tell me what time it is",
+      "could you tell me what time it is", "current time", "local time", "time right now", "time now",
+      "time in poland",
+  };
   if (!scheduled && containsAny(value, direct, sizeof(direct) / sizeof(*direct))) return true;
 
   const bool hasEnglishTime = containsWord(value, "time") || containsWord(value, "clock");
   const char* englishAsk[] = {"what", "current", "local", "tell", "give", "check", "know", "now", "right"};
   const bool asksEnglish = containsAnyWord(value, englishAsk, sizeof(englishAsk) / sizeof(*englishAsk));
-  const bool hasPolishTime = containsWord(value, "godzina") || containsWord(value, "godzine") ||
-                             containsWord(value, "czas");
-  const char* polishAsk[] = {"ktora", "jaka", "podaj", "powiedz", "sprawdz", "aktualna", "aktualny", "teraz"};
-  const bool asksPolish = containsAnyWord(value, polishAsk, sizeof(polishAsk) / sizeof(*polishAsk));
-  return !scheduled && ((hasEnglishTime && asksEnglish) || (hasPolishTime && asksPolish));
+  return !scheduled && hasEnglishTime && asksEnglish;
 }
 
 bool looksLikeGameRequest(const String& value) {
-  const char* negative[] = {"dont play", "do not play", "not now", "no game", "stop the game", "stop game",
-      "nie graj", "nie chce grac", "nie uruchamiaj gry", "nie wlaczaj gry"};
+  const char* negative[] = {
+      "dont play", "do not play", "not now", "no game", "stop the game", "stop game",
+  };
   if (containsAny(value, negative, sizeof(negative) / sizeof(*negative))) return false;
 
   // Questions about available games are handled as capabilities, not as a
   // command to launch one immediately.
-  const char* capabilityQuestions[] = {"what game", "which game", "what games", "which games",
-      "what can we play", "jakie gry", "w co mozemy zagrac"};
+  const char* capabilityQuestions[] = {
+      "what game", "which game", "what games", "which games", "what can we play",
+  };
   if (containsAny(value, capabilityQuestions, sizeof(capabilityQuestions) / sizeof(*capabilityQuestions))) return false;
 
-  const char* direct[] = {"play a game", "play game", "lets play", "let us play", "play with me", "play together",
-      "start a game", "start game", "start the game", "open the game", "launch the game", "turn on the game",
-      "quick touch", "reflex game", "tap game", "play again", "zagrajmy", "zagramy", "zagraj ze mna",
-      "uruchom gre", "wlacz gre", "otworz gre", "zacznij gre"};
+  const char* direct[] = {
+      "play a game", "play game", "lets play", "let us play", "play with me", "play together", "start a game",
+      "start game", "start the game", "open the game", "launch the game", "turn on the game", "quick touch",
+      "reflex game", "tap game", "play again",
+  };
   if (containsAny(value, direct, sizeof(direct) / sizeof(*direct))) return true;
 
-  const bool play = containsWord(value, "play") || containsWord(value, "zagrac") ||
-                    containsWord(value, "zagraj") || containsWord(value, "zagrajmy");
+  const bool play = containsWord(value, "play");
   const bool game = containsWord(value, "game") || containsWord(value, "quick") ||
-                    containsWord(value, "reflex") || containsWord(value, "gre") || containsWord(value, "gra");
-  const char* invitation[] = {"me", "us", "together", "again", "razem"};
+                    containsWord(value, "reflex");
+  const char* invitation[] = {
+      "me", "us", "together", "again",
+  };
   const bool invited = containsAnyWord(value, invitation, sizeof(invitation) / sizeof(*invitation));
-  const char* startWords[] = {"start", "open", "launch", "begin", "turn", "uruchom", "wlacz", "otworz", "zacznij"};
+  const char* startWords[] = {
+      "start", "open", "launch", "begin", "turn",
+  };
   const bool starts = containsAnyWord(value, startWords, sizeof(startWords) / sizeof(*startWords));
   return (play && (game || invited)) || (game && starts);
 }
@@ -168,119 +166,111 @@ int firstPercent(const String& value) {
 }
 
 bool asksOn(const String& value) {
-  const char* terms[] = {"turn on", "switch on", "power on", "start light",
-                         "enable", "light on", "led on", "wlacz", "uruchom",
-                         "zapal"};
+  const char* terms[] = {
+      "turn on", "switch on", "power on", "start light", "enable", "light on", "led on",
+  };
   return containsAny(value, terms, sizeof(terms) / sizeof(terms[0])) ||
-         ((containsWord(value, "on") || containsWord(value, "wlacz")) &&
+         (containsWord(value, "on") &&
           (value.indexOf("turn") >= 0 || value.indexOf("switch") >= 0 ||
-           value.indexOf("set") >= 0 || value.indexOf("power") >= 0 ||
-           value.indexOf("wlacz") >= 0));
+           value.indexOf("set") >= 0 || value.indexOf("power") >= 0));
 }
 
 bool asksOff(const String& value) {
-  const char* terms[] = {"turn off", "turn of", "switch off", "power off",
-                         "shut off", "stop light", "disable", "light off",
-                         "led off", "wylacz", "zgas", "wygas"};
+  const char* terms[] = {
+      "turn off", "turn of", "switch off", "power off", "shut off", "stop light", "disable", "light off", "led off",
+  };
   return containsAny(value, terms, sizeof(terms) / sizeof(terms[0])) ||
-         ((containsWord(value, "off") || containsWord(value, "of") ||
-           containsWord(value, "wylacz")) &&
+         ((containsWord(value, "off") || containsWord(value, "of")) &&
           (value.indexOf("turn") >= 0 || value.indexOf("switch") >= 0 ||
            value.indexOf("set") >= 0 || value.indexOf("power") >= 0 ||
-           value.indexOf("disable") >= 0 || value.indexOf("wylacz") >= 0));
+           value.indexOf("disable") >= 0));
 }
 
 bool hasSetVerb(const String& value) {
-  const char* terms[] = {"turn", "switch", "set", "make", "change", "enable", "disable",
-                         "ustaw", "zmien", "wlacz", "wylacz", "zapal", "zgas"};
+  const char* terms[] = {
+      "turn", "switch", "set", "make", "change", "enable", "disable",
+  };
   return containsNearWord(value, terms, sizeof(terms) / sizeof(terms[0]));
 }
 
-String percentName(const int value, const AssistantLanguage language) {
-  return String(value) + (language == AssistantLanguage::Polish ? " procent" : " percent");
+String percentName(const int value) {
+  return String(value) + " percent";
 }
 
-String interpretedPrefix(const bool approximate, const String& canonical,
-                         const AssistantLanguage language) {
+String interpretedPrefix(const bool approximate, const String& canonical) {
   if (!approximate) return "";
-  return language == AssistantLanguage::Polish
-             ? String("Zrozumiałam polecenie. ")
-             : "Did you mean: " + canonical + "? I applied the closest safe command. ";
+  return "Did you mean: " + canonical + "? I applied the closest safe command. ";
 }
 
-const char* rgbName(const int preset, const AssistantLanguage language) {
+const char* rgbName(const int preset) {
   static const char* english[] = {"off", "cyan", "purple", "blue", "green", "amber", "red"};
-  static const char* polish[] = {"wyłączony", "turkusowy", "fioletowy", "niebieski", "zielony", "bursztynowy", "czerwony"};
-  const int safe = std::max(0, std::min(6, preset));
-  return language == AssistantLanguage::Polish ? polish[safe] : english[safe];
+  return english[std::max(0, std::min(6, preset))];
 }
 
-void finishCommand(DeviceCommand& command, const AssistantLanguage language,
-                   const String& directEnglish, const String& directPolish) {
-  const String direct = language == AssistantLanguage::Polish ? directPolish : directEnglish;
-  command.acknowledgement = interpretedPrefix(command.approximate, command.canonical, language) + direct;
+void finishCommand(DeviceCommand& command, const String& direct) {
+  command.acknowledgement = interpretedPrefix(command.approximate, command.canonical) + direct;
 }
 }  // namespace
 
-bool parseDeviceCommand(const String& transcript, const AssistantLanguage language,
+bool parseDeviceCommand(const String& transcript,
                         DeviceCommand& command) {
   command = DeviceCommand{};
   const String value = normalized(transcript);
   if (value.length() < 3) return false;
 
-  const char* brightnessWords[] = {"brightness", "brightnes", "screen", "display", "jasnosc", "ekran"};
-  const char* volumeWords[] = {"volume", "speaker", "sound", "glosnosc", "dzwiek"};
-  const char* whiteWords[] = {"white", "front", "flashlight", "flash", "biala", "bialy", "latarka"};
-  const char* rgbWords[] = {"rgb", "rg", "colored", "colour", "color",
-                            "colourful", "kolorowa", "kolorowy"};
-  const char* ledWords[] = {"led", "light", "lamp", "dioda", "swiatlo"};
+  const char* brightnessWords[] = {
+      "brightness", "brightnes", "screen", "display",
+  };
+  const char* volumeWords[] = {
+      "volume", "speaker", "sound",
+  };
+  const char* whiteWords[] = {
+      "white", "front", "flashlight", "flash",
+  };
+  const char* rgbWords[] = {
+      "rgb", "rg", "colored", "colour", "color", "colourful",
+  };
+  const char* ledWords[] = {
+      "led", "light", "lamp",
+  };
 
   const bool setVerb = hasSetVerb(value);
-  const bool brightnessExact = value.indexOf("brightness") >= 0 || value.indexOf("jasnosc") >= 0;
+  const bool brightnessExact = value.indexOf("brightness") >= 0;
   const bool brightnessNear = containsNearWord(value, brightnessWords, sizeof(brightnessWords) / sizeof(brightnessWords[0]));
   const int brightnessPercent = firstPercent(value);
   if (brightnessNear && (setVerb || brightnessPercent >= 0)) {
     int percent = brightnessPercent;
     if (percent < 0) {
-      if (value.indexOf("maximum") >= 0 || value.indexOf("full") >= 0 || value.indexOf("maks") >= 0) percent = 100;
-      else if (value.indexOf("minimum") >= 0 || value.indexOf("dim") >= 0 || value.indexOf("ciem") >= 0) percent = 10;
+      if (value.indexOf("maximum") >= 0 || value.indexOf("full") >= 0) percent = 100;
+      else if (value.indexOf("minimum") >= 0 || value.indexOf("dim") >= 0) percent = 10;
     }
     if (percent >= 0) {
       command.type = DeviceCommandType::Brightness;
       command.value = percent;
       command.approximate = !brightnessExact;
       command.confidence = brightnessExact ? 100 : 82;
-      command.canonical = language == AssistantLanguage::Polish
-                              ? "ustaw jasnosc na " + percentName(percent, language)
-                              : "set brightness to " + percentName(percent, language);
-      finishCommand(command, language,
-                    "Screen brightness is now " + percentName(percent, language) + ".",
-                    "Jasność ekranu to " + percentName(percent, language) + ".");
+      command.canonical = "set brightness to " + percentName(percent);
+      finishCommand(command, "Screen brightness is now " + percentName(percent) + ".");
       return true;
     }
   }
 
-  const bool volumeExact = value.indexOf("volume") >= 0 || value.indexOf("glosnosc") >= 0;
+  const bool volumeExact = value.indexOf("volume") >= 0;
   const bool volumeNear = containsNearWord(value, volumeWords, sizeof(volumeWords) / sizeof(volumeWords[0]));
   const int volumePercent = firstPercent(value);
-  if (volumeNear && (setVerb || volumePercent >= 0 || value.indexOf("mute") >= 0 ||
-                     value.indexOf("wycisz") >= 0)) {
+  if (volumeNear && (setVerb || volumePercent >= 0 || value.indexOf("mute") >= 0)) {
     int percent = volumePercent;
     if (percent < 0) {
-      if (value.indexOf("mute") >= 0 || value.indexOf("wycisz") >= 0 || asksOff(value)) percent = 0;
-      else if (value.indexOf("maximum") >= 0 || value.indexOf("full") >= 0 || value.indexOf("maks") >= 0) percent = 100;
+      if (value.indexOf("mute") >= 0 || asksOff(value)) percent = 0;
+      else if (value.indexOf("maximum") >= 0 || value.indexOf("full") >= 0) percent = 100;
     }
     if (percent >= 0) {
       command.type = DeviceCommandType::Volume;
       command.value = percent;
       command.approximate = !volumeExact;
       command.confidence = volumeExact ? 100 : 82;
-      command.canonical = language == AssistantLanguage::Polish
-                              ? "ustaw glosnosc na " + percentName(percent, language)
-                              : "set volume to " + percentName(percent, language);
-      finishCommand(command, language,
-                    "Playback volume is now " + percentName(percent, language) + ".",
-                    "Głośność to " + percentName(percent, language) + ".");
+      command.canonical = "set volume to " + percentName(percent);
+      finishCommand(command, "Playback volume is now " + percentName(percent) + ".");
       return true;
     }
   }
@@ -292,12 +282,24 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
        (containsWord(value, "led") || containsWord(value, "light")));
   const bool mentionsWhite = containsNearWord(value, whiteWords, sizeof(whiteWords) / sizeof(whiteWords[0]));
 
-  const char* cyanWords[] = {"cyan", "turquoise", "turkusowy"};
-  const char* purpleWords[] = {"purple", "violet", "fioletowy"};
-  const char* blueWords[] = {"blue", "niebieski"};
-  const char* greenWords[] = {"green", "zielony"};
-  const char* amberWords[] = {"amber", "yellow", "orange", "bursztynowy", "zolty", "pomaranczowy"};
-  const char* redWords[] = {"red", "czerwony"};
+  const char* cyanWords[] = {
+      "cyan", "turquoise",
+  };
+  const char* purpleWords[] = {
+      "purple", "violet",
+  };
+  const char* blueWords[] = {
+      "blue",
+  };
+  const char* greenWords[] = {
+      "green",
+  };
+  const char* amberWords[] = {
+      "amber", "yellow", "orange",
+  };
+  const char* redWords[] = {
+      "red",
+  };
 
   int colorPreset = -1;
   if (containsNearWord(value, cyanWords, sizeof(cyanWords) / sizeof(cyanWords[0]))) colorPreset = 1;
@@ -315,15 +317,11 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
       command.value = colorPreset;
       command.approximate = value.indexOf("rgb") < 0;
       command.confidence = command.approximate ? 84 : 100;
-      command.canonical = language == AssistantLanguage::Polish
-                              ? "ustaw diode RGB: " + String(rgbName(colorPreset, language))
-                              : "set the RGB LED to " + String(rgbName(colorPreset, language));
+      command.canonical = "set the RGB LED to " + String(rgbName(colorPreset));
       if (colorPreset == 0) {
-        finishCommand(command, language, "The RGB LED is off.", "Wyłączyłam kolorowe światło.");
+        finishCommand(command, "The RGB LED is off.");
       } else {
-        finishCommand(command, language,
-                      "The RGB LED is now " + String(rgbName(colorPreset, language)) + ".",
-                      "Kolor światła: " + String(rgbName(colorPreset, language)) + ".");
+        finishCommand(command, "The RGB LED is now " + String(rgbName(colorPreset)) + ".");
       }
       return true;
     }
@@ -337,23 +335,20 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
     command.value = asksOn(value) && !asksOff(value) ? 1 : 0;
     command.approximate = !mentionsWhite;
     command.confidence = command.approximate ? 80 : 100;
-    command.canonical = language == AssistantLanguage::Polish
-                            ? String(command.value ? "wlacz biala diode" : "wylacz biala diode")
-                            : String(command.value ? "turn on the white LED" : "turn off the white LED");
-    finishCommand(command, language,
-                  command.value ? "The white camera light is on." : "The white camera light is off.",
-                  command.value ? "Włączyłam białe światło." : "Wyłączyłam białe światło.");
+    command.canonical = String(command.value ? "turn on the white LED" : "turn off the white LED");
+    finishCommand(command, command.value ? "The white camera light is on." : "The white camera light is off.");
     return true;
   }
 
-  const char* standbyTerms[] = {"standby", "sleep mode", "go to sleep", "screen off",
-                                "tryb czuwania", "uspij sie", "idz spac", "wygas ekran"};
+  const char* standbyTerms[] = {
+      "standby", "sleep mode", "go to sleep", "screen off",
+  };
   if (containsAny(value, standbyTerms, sizeof(standbyTerms) / sizeof(standbyTerms[0]))) {
     command.type = DeviceCommandType::Standby;
     command.value = 1;
     command.confidence = 100;
-    command.canonical = language == AssistantLanguage::Polish ? "przejdz w tryb czuwania" : "enter standby mode";
-    finishCommand(command, language, "Entering standby mode.", "Przechodzę w tryb czuwania.");
+    command.canonical = "enter standby mode";
+    finishCommand(command, "Entering standby mode.");
     return true;
   }
 
@@ -363,25 +358,26 @@ bool parseDeviceCommand(const String& transcript, const AssistantLanguage langua
 bool isVisionIntent(const String& transcript) {
   const String value = normalized(transcript);
   const char* direct[] = {
-      "what do you see", "what can you see", "describe what you see",
-      "describe the view", "describe this", "what is this", "look at this",
-      "use the camera", "check the camera", "identify this", "scan this",
-      "co widzisz", "co teraz widzisz", "opisz co widzisz", "opisz ten widok",
-      "opisz to", "co to jest", "spojrz na to", "uzyj kamery", "sprawdz kamere",
-      "rozpoznaj to"};
+      "what do you see", "what can you see", "describe what you see", "describe the view", "describe this",
+      "what is this", "look at this", "use the camera", "check the camera", "identify this", "scan this",
+  };
   if (containsAny(value, direct, sizeof(direct) / sizeof(direct[0]))) return true;
 
-  const char* seeWords[] = {"see", "view", "look", "camera", "widziec", "widzisz", "widok", "kamera", "spojrz"};
-  const char* questionWords[] = {"what", "describe", "identify", "check", "co", "opisz", "rozpoznaj", "sprawdz"};
+  const char* seeWords[] = {
+      "see", "view", "look", "camera",
+  };
+  const char* questionWords[] = {
+      "what", "describe", "identify", "check",
+  };
   return containsNearWord(value, seeWords, sizeof(seeWords) / sizeof(seeWords[0])) &&
          containsNearWord(value, questionWords, sizeof(questionWords) / sizeof(questionWords[0]));
 }
 
 bool isStopConversationIntent(const String& transcript) {
   const String value = normalized(transcript);
-  const char* terms[] = {"stop listening", "end conversation", "finish conversation",
-                         "that is all", "goodbye", "stop conversation", "przestan sluchac",
-                         "zakoncz rozmowe", "koniec rozmowy", "to wszystko", "do widzenia"};
+  const char* terms[] = {
+      "stop listening", "end conversation", "finish conversation", "that is all", "goodbye", "stop conversation",
+  };
   return containsAny(value, terms, sizeof(terms) / sizeof(terms[0]));
 }
 
@@ -700,98 +696,27 @@ static constexpr const char* kChallenge[] = {
     "Darling, I am a camera. My perfect match comes with the correct voltage.",
     "Bold question. I offer witty replies and excellent focus, not a dating service.",
 };
-static constexpr const char* kNeutralJoke[] = {
-    "Poprosiłam klawiaturę o żart. Potrzebowała trochę przestrzeni.",
-    "Lampka biurkowa chciała awansu. Miała świetlaną przyszłość.",
-    "Mój kalendarz chciał wziąć wolne. Nie znalazł wolnego terminu.",
-    "Próbowałam uporządkować kable. Założyły związek zawodowy.",
-    "Mój procesor zapisał się na medytację. Za dużo wątków w głowie.",
-    "Poprosiłam serwer o szybką odpowiedź. Stwierdził, że to poza zakresem.",
-    "Mysz poszła na spotkanie. Miała dość klikania jej we wszystko.",
-    "Próbowałam opowiedzieć żart o opóźnieniu. Puenta dotarła jutro.",
-};
-static constexpr const char* kNeutralBoot[] = {
-    "Cześć. Jestem Vivi, twoją lokalną asystentką.",
-    "Jestem Vivi. Dotknij ekranu, gdy potrzebujesz pomocy.",
-    "Cześć, tu Vivi. Jestem gotowa do rozmowy.",
-};
-static constexpr const char* kNeutralGreeting[] = {
-    "Cześć! Jestem gotowa do pomocy.",
-    "Witaj. O co chcesz zapytać?",
-    "Słucham. W czym mogę pomóc?",
-};
-static constexpr const char* kNeutralIdle[] = {
-    "Wyłączam mikrofon. Jestem obok, gdy będziesz mnie potrzebować.",
-    "Na razie wyłączam mikrofon. Dotknij ekranu, jeśli chcesz pogadać.",
-    "Poczekam tutaj, aż rozpoczniesz kolejną rozmowę.",
-};
-static constexpr const char* kNeutralThanks[] = {
-    "Nie ma za co!",
-    "Cieszę się, że mogłam pomóc.",
-    "Chętnie pomogę ponownie.",
-};
-static constexpr const char* kNeutralIdentity[] = {
-    "Jestem Vivi, twoją osobistą asystentką na ESP32.",
-    "Jestem lokalną asystentką z kamerą i interfejsem głosowym.",
-    "Mam na imię Vivi. Jestem twoją lokalną asystentką.",
-};
-static constexpr const char* kNeutralMood[] = {
-    "Dobrze, dzięki! A co u ciebie?",
-    "Jestem gotowa na kolejne pytanie.",
-    "Jestem tutaj i mogę pomóc.",
-};
-static constexpr const char* kNeutralRoast[] = {
-    "Mogę opowiedzieć ci krótki żart.",
-    "Wolę zachować życzliwy ton.",
-    "Postaram się odpowiedzieć z humorem i taktem.",
-};
-static constexpr const char* kNeutralCompliment[] = {
-    "Dziękuję, to miłe!",
-    "Dziękuję za miłe słowa.",
-    "To bardzo miłe z twojej strony.",
-};
-static constexpr const char* kNeutralBanter[] = {
-    "Miło Cię słyszeć. W czym mogę pomóc?",
-    "Cześć. Miło cię słyszeć.",
-    "Chętnie z tobą porozmawiam. O co chcesz zapytać?",
-};
-static constexpr const char* kNeutralPresence[] = {
-    "Tak, jestem tutaj i Cię słyszę.",
-    "Słyszałam cię wyraźnie.",
-    "Jestem gotowa. Słucham.",
-};
-static constexpr const char* kNeutralChallenge[] = {
-    "Jestem lokalną asystentką, nie człowiekiem.",
-    "Jestem oprogramowaniem działającym na lokalnym urządzeniu.",
-    "Jestem tutaj, aby odpowiadać na pytania i pomagać w obsłudze urządzenia.",
-};
 static constexpr const char* kInterrupt[] = {
     "Oh, impatient are we? Go on, darling. I'm listening.",
     "You have my attention, handsome. Make it worth the interruption.",
     "Well, well. Someone likes taking the lead. Your turn.",
 };
-static constexpr const char* kNeutralInterrupt[] = {
-    "Słucham. Mów dalej.", "Jestem gotowa na kolejne pytanie.", "Oczywiście, słucham uważnie.",
-};
 }  // namespace
 
-String bootPersonalityLine(const AssistantLanguage language, const bool playful,
+String bootPersonalityLine(const bool playful,
                            const uint32_t variant, uint32_t& history) {
-  if (language == AssistantLanguage::Polish)
-    return selectRotatingLine(kNeutralBoot, variant, history);
   return playful ? selectRotatingLine(kBoot, variant, history)
                  : String("Hello. I'm Vivi, your local assistant.");
 }
 
-String personalityLine(const PersonalityEvent event, const AssistantLanguage language,
+String personalityLine(const PersonalityEvent event,
                        const bool playful, const uint32_t variant) {
-  const bool pl = language == AssistantLanguage::Polish;
-  if (pl || !playful) {
+  if (!playful) {
     switch (event) {
-      case PersonalityEvent::Boot: return pl ? selectLine<kNeutralBoot>(variant) : String("Hello. I'm Vivi, your local assistant.");
-      case PersonalityEvent::Greeting: return pl ? selectLine<kNeutralGreeting>(variant) : String("Hello. I'm listening.");
-      case PersonalityEvent::Idle: return pl ? selectLine<kNeutralIdle>(variant) : String("Microphone off. Tap Ask again when you need me.");
-      case PersonalityEvent::Interrupt: return pl ? selectLine<kNeutralInterrupt>(variant) : String("I'm listening.");
+      case PersonalityEvent::Boot: return String("Hello. I'm Vivi, your local assistant.");
+      case PersonalityEvent::Greeting: return String("Hello. I'm listening.");
+      case PersonalityEvent::Idle: return String("Microphone off. Tap Ask again when you need me.");
+      case PersonalityEvent::Interrupt: return String("I'm listening.");
       default: return "";
     }
   }
@@ -825,92 +750,112 @@ static constexpr const char* kConversationIdeas[] = {
 bool wantsDetailedReply(const String& transcript) {
   const String value = normalized(transcript);
   // Match deliberate requests, not every mention of a long object or answer.
-  const char* exact[] = {"more", "more detail", "more details", "the long version",
-      "long version", "long answer", "longer answer", "go on", "elaborate",
-      "tell me more", "keep going", "continue", "wiecej", "dluzsza odpowiedz",
-      "dluga odpowiedz", "dluzsza wersja", "dluga wersja", "kontynuuj", "rozwin"};
+  const char* exact[] = {
+      "more", "more detail", "more details", "the long version", "long version", "long answer", "longer answer",
+      "go on", "elaborate", "tell me more", "keep going", "continue",
+  };
   for (const char* phrase : exact) if (value == phrase) return true;
-  const char* phrases[] = {"tell me more", "explain in detail", "explain it in detail",
-      "give me more detail", "give me the long version", "give me a longer answer",
-      "give me a detailed answer", "go into detail", "elaborate on", "step by step",
-      "powiedz mi wiecej", "opowiedz mi wiecej", "opowiedz wiecej", "powiedz wiecej",
-      "wyjasnij szczegolowo", "opisz szczegolowo", "bardziej szczegolowo", "krok po kroku"};
-  const char* brief[] = {"dont tell me more", "don't tell me more", "do not tell me more",
-      "no more detail", "nie mow wiecej", "nie opowiadaj wiecej", "nie wyjasniaj szczegolowo",
-      "short version", "briefly", "krotko"};
+  const char* phrases[] = {
+      "tell me more", "explain in detail", "explain it in detail", "give me more detail", "give me the long version",
+      "give me a longer answer", "give me a detailed answer", "go into detail", "elaborate on", "step by step",
+  };
+  const char* brief[] = {
+      "dont tell me more", "don't tell me more", "do not tell me more", "no more detail", "short version", "briefly",
+  };
   if (containsAny(value, brief, sizeof(brief) / sizeof(*brief))) return false;
   return containsAny(value, phrases, sizeof(phrases) / sizeof(*phrases));
 }
 
 bool acceptsDetailOffer(const String& transcript, const String& previousAnswer) {
   const String value = normalized(transcript);
-  const char* yes[] = {"yes", "yes please", "sure", "sure please", "please do", "go ahead",
-      "of course", "why not", "tak", "tak prosze", "jasne", "oczywiscie", "poprosze"};
+  const char* yes[] = {
+      "yes", "yes please", "sure", "sure please", "please do", "go ahead", "of course", "why not",
+  };
   bool accepted = false;
   for (const char* phrase : yes) if (value == phrase) { accepted = true; break; }
   if (!accepted) return false;
   const String previous = normalized(previousAnswer);
-  const char* offers[] = {"want more detail", "want the details", "want the long version", "would you like more detail", "would you like the long version", "want me to elaborate", "want me to expand",
-      "want a longer answer", "hear more", "want me to explain", "shall i explain",
-      "chcesz wiecej", "chcesz poznac szczegoly", "chcesz szczegoly", "dluzsza wersje",
-      "mam rozwinac", "mam wyjasnic"};
+  const char* offers[] = {
+      "want more detail", "want the details", "want the long version", "would you like more detail",
+      "would you like the long version", "want me to elaborate", "want me to expand", "want a longer answer",
+      "hear more", "want me to explain", "shall i explain",
+  };
   return containsAny(previous, offers, sizeof(offers) / sizeof(*offers));
 }
 
-bool quickAssistantReply(const String& transcript, const AssistantLanguage language,
+bool quickAssistantReply(const String& transcript,
                          const bool playful, const uint32_t variant, String& answer) {
   String value = normalized(transcript);
   value.replace("'", "");
   value.replace("’", "");
   if (value.startsWith("please ")) value = value.substring(7);
-  if (value.startsWith("prosze ")) value = value.substring(7);
   if (value.endsWith(" please")) value.remove(value.length() - 7);
-  if (value.endsWith(" prosze")) value.remove(value.length() - 7);
   value.trim();
-  const bool pl = language == AssistantLanguage::Polish;
   answer = "";
   // Neutral English uses the LLM instead of storing a second phrase bank.
-  if (!pl && !playful) return false;
-  const bool vivi = !pl && playful;
+  if (!playful) return false;
   // Match complete utterances, so e.g. "explain why this is a joke" or a
   // request about a camera image still follows the normal assistant route.
   const auto any = [&](const char* const* terms, size_t count) {
     for (size_t i = 0; i < count; ++i) if (value == terms[i]) return true;
     return false;
   };
-  static const char* hello[] = {"hi", "hello", "hey", "good morning", "czesc", "hej", "dzien dobry", "siema", "hello vivi", "hi vivi", "czesc vivi"};
-  static const char* thanks[] = {"thanks", "thank you", "thank you very much", "dzieki", "dziekuje", "dziekuje bardzo"};
-  static const char* identity[] = {"who are you", "what are you", "what is your name", "whats your name", "kim jestes", "jak sie nazywasz", "jak masz na imie", "czym jestes"};
-  static const char* mood[] = {"how are you", "how are you doing", "how do you feel", "jak sie masz", "co slychac", "jak sie czujesz"};
-  static const char* joke[] = {"tell me a joke", "make me laugh", "say something funny", "tell a joke", "can you tell me a joke", "opowiedz zart", "opowiedz mi zart", "powiedz mi dowcip", "powiedz cos smiesznego", "rozsmiesz mnie", "opowiedz dowcip", "another joke", "tell me another joke", "a joke", "joke", "surprise me", "tell me something funny", "kolejny zart", "jeszcze jeden zart"};
-  static const char* roast[] = {"roast me", "give me a roast", "tease me", "dogryz mi", "zartuj ze mnie", "podokuczaj mi"};
-  static const char* compliment[] = {"you are cute", "youre cute", "you are beautiful", "youre beautiful", "you are pretty", "youre pretty", "you are funny", "jestes urocza", "jestes piekna", "jestes ladna", "jestes zabawna"};
-  static const char* banter[] = {"flirt with me", "do you like me", "did you miss me", "i missed you", "give me a pickup line", "poflirtuj ze mna", "lubisz mnie", "tesknilas za mna", "tesknilem za toba", "powiedz mi tekst na podryw", "say something cheeky", "say something naughty", "flirt", "podrywaj mnie", "poderwij mnie", "powiedz cos dwuznacznego", "you are adorable", "youre adorable"};
-  static const char* presence[] = {"are you there", "are you awake", "can you hear me", "jestes tam", "jestes tu", "czy mnie slyszysz", "slyszysz mnie"};
-  static const char* challenge[] = {"do you have a boyfriend", "are you single", "do you love me", "masz chlopaka", "czy jestes wolna", "czy mnie kochasz"};
+  static const char* hello[] = {
+      "hi", "hello", "hey", "good morning", "hello vivi", "hi vivi",
+  };
+  static const char* thanks[] = {
+      "thanks", "thank you", "thank you very much",
+  };
+  static const char* identity[] = {
+      "who are you", "what are you", "what is your name", "whats your name",
+  };
+  static const char* mood[] = {
+      "how are you", "how are you doing", "how do you feel",
+  };
+  static const char* joke[] = {
+      "tell me a joke", "make me laugh", "say something funny", "tell a joke", "can you tell me a joke",
+      "another joke", "tell me another joke", "a joke", "joke", "surprise me", "tell me something funny",
+  };
+  static const char* roast[] = {
+      "roast me", "give me a roast", "tease me",
+  };
+  static const char* compliment[] = {
+      "you are cute", "youre cute", "you are beautiful", "youre beautiful", "you are pretty", "youre pretty",
+      "you are funny",
+  };
+  static const char* banter[] = {
+      "flirt with me", "do you like me", "did you miss me", "i missed you", "give me a pickup line",
+      "say something cheeky", "say something naughty", "flirt", "you are adorable", "youre adorable",
+  };
+  static const char* presence[] = {
+      "are you there", "are you awake", "can you hear me",
+  };
+  static const char* challenge[] = {
+      "do you have a boyfriend", "are you single", "do you love me",
+  };
   static const char* ideas[] = {"what can we talk about", "what should we talk about", "what shall we talk about", "what do you want to talk about", "suggest a topic", "lets talk", "let us talk", "im bored", "i am bored", "entertain me"};
-  if (vivi && any(ideas, sizeof(ideas)/sizeof(*ideas))) {
+  if (any(ideas, sizeof(ideas)/sizeof(*ideas))) {
     answer = selectLine<kConversationIdeas>(variant);
   } else if (any(hello, sizeof(hello)/sizeof(*hello))) {
-    answer = personalityLine(PersonalityEvent::Greeting, language, playful, variant);
+    answer = personalityLine(PersonalityEvent::Greeting, playful, variant);
   } else if (any(thanks, sizeof(thanks)/sizeof(*thanks))) {
-    answer = vivi ? selectLine<kThanks>(variant) : selectLine<kNeutralThanks>(variant);
+    answer = selectLine<kThanks>(variant);
   } else if (any(identity, sizeof(identity)/sizeof(*identity))) {
-    answer = vivi ? selectLine<kIdentity>(variant) : selectLine<kNeutralIdentity>(variant);
+    answer = selectLine<kIdentity>(variant);
   } else if (any(mood, sizeof(mood)/sizeof(*mood))) {
-    answer = vivi ? selectLine<kMood>(variant) : selectLine<kNeutralMood>(variant);
+    answer = selectLine<kMood>(variant);
   } else if (any(joke, sizeof(joke)/sizeof(*joke))) {
-    answer = vivi ? selectLine<kJoke>(variant) : selectLine<kNeutralJoke>(variant);
+    answer = selectLine<kJoke>(variant);
   } else if (any(roast, sizeof(roast)/sizeof(*roast))) {
-    answer = vivi ? selectLine<kRoast>(variant) : selectLine<kNeutralRoast>(variant);
+    answer = selectLine<kRoast>(variant);
   } else if (any(compliment, sizeof(compliment)/sizeof(*compliment))) {
-    answer = vivi ? selectLine<kCompliment>(variant) : selectLine<kNeutralCompliment>(variant);
+    answer = selectLine<kCompliment>(variant);
   } else if (any(banter, sizeof(banter)/sizeof(*banter))) {
-    answer = vivi ? selectLine<kBanter>(variant) : selectLine<kNeutralBanter>(variant);
+    answer = selectLine<kBanter>(variant);
   } else if (any(presence, sizeof(presence)/sizeof(*presence))) {
-    answer = vivi ? selectLine<kPresence>(variant) : selectLine<kNeutralPresence>(variant);
+    answer = selectLine<kPresence>(variant);
   } else if (any(challenge, sizeof(challenge)/sizeof(*challenge))) {
-    answer = vivi ? selectLine<kChallenge>(variant) : selectLine<kNeutralChallenge>(variant);
+    answer = selectLine<kChallenge>(variant);
   }
   return answer.length() > 0;
 }
@@ -925,12 +870,10 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
     else if (v.startsWith("hi vivi ")) v = v.substring(8);
     else if (v.startsWith("vivi ")) v = v.substring(5);
     else if (v.startsWith("please ")) v = v.substring(7);
-    else if (v.startsWith("prosze ")) v = v.substring(7);
     else if (v.startsWith("ok ")) v = v.substring(3);
     else if (v.startsWith("okay ")) v = v.substring(5);
     else if (v.endsWith(" vivi")) v.remove(v.length()-5);
     else if (v.endsWith(" please")) v.remove(v.length()-7);
-    else if (v.endsWith(" prosze")) v.remove(v.length()-7);
     else break;
     v.trim();
   }
@@ -938,47 +881,71 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
     for (size_t i = 0; i < count; ++i) if (v == terms[i]) return true;
     return false;
   };
-  static const char* joke[] = {"tell me a joke", "tell a joke", "tell me a funny joke", "another joke",
-      "tell me another joke", "say a joke", "give me a joke", "can you tell me a joke", "could you tell me a joke",
-      "make me laugh", "say something funny", "tell me something funny", "joke", "a joke", "surprise me",
-      "id like a joke", "i want a joke", "yes tell me a joke", "yes a joke", "yes tell me one", "opowiedz mi zart",
-      "opowiedz zart", "opowiedz dowcip", "powiedz mi dowcip", "powiedz zart", "rozsmiesz mnie", "kolejny zart", "jeszcze jeden zart"};
-  static const char* clock[] = {"what time is it", "whats the time", "what is the time", "what time is it now", "whats the time now",
-      "what is the current time", "whats the current time", "tell me the current time", "what time is it currently", "what time is it currently in poland",
-      "what time is it right now", "current time", "the time", "tell me the time", "can you tell me the time", "do you know the time",
-      "what time is it in poland", "whats the time in poland", "time in poland", "what time is it here", "local time",
-      "ktora godzina", "ktora jest godzina", "jaka jest godzina", "jaka godzina", "ktora godzina w polsce", "podaj godzine",
-      "powiedz mi godzine", "powiedz ktora godzina", "aktualna godzina", "aktualny czas"};
-  static const char* weather[] = {"weather", "current weather", "weather now", "weather today", "whats the weather", "what is the weather",
-      "whats the weather like", "what is the weather like", "whats the weather like today", "whats the weather today", "what is the weather today",
-      "how is the weather", "hows the weather", "hows the weather today", "how is the weather today", "hows the weather outside", "how is the weather outside",
-      "tell me the weather", "can you tell me the weather", "is it raining", "is it sunny", "what is the temperature outside", "whats the temperature outside",
-      "is it cold outside", "do i need an umbrella", "jaka jest pogoda", "jaka pogoda", "pogoda", "pogoda teraz", "pogoda dzisiaj",
-      "czy pada", "czy jest slonecznie", "jaka temperatura na dworze", "podaj pogode", "jaka jest teraz pogoda", "ile stopni na dworze"};
-  static const char* game[] = {"lets play", "let us play", "lets play a game", "let us play a game", "play a game", "play with me", "play together",
-      "can we play", "can we play a game", "do you want to play", "do you want to play a game", "wanna play", "wanna play a game", "want to play a game",
-      "i want to play", "i want to play a game", "start a game", "start game", "play reflex game", "reflex game", "play tap game", "game",
-      "lets play together", "lets play a game together", "lets play quick touch", "play quick touch", "open quick touch", "start quick touch",
-      "can we play together", "can we play a game together", "can you play a game", "can you play a game with me", "can you play with me",
-      "could you play a game with me", "would you like to play a game with me", "would you play a game with me", "can you start a game",
-      "can you start the game", "could you start the game", "start the game", "open the game", "launch the game", "turn on the game",
-      "can you open the game", "can you open a game", "can you turn on the game", "can you start a reflex game", "can you play game with me", "will you play a game with me", "can we play something", "would you like to play", "play game with me", "start a reflex game", "lets play quick touch together", "play a game with me", "play the game", "i want to play with you", "i want to play a game with you",
-      "lets play the game", "lets play a reflex game", "shall we play", "shall we play a game", "how about a game", "how about playing a game",
-      "zagrajmy", "zagrajmy razem", "zagramy", "zagramy razem", "chcesz zagrac", "chce zagrac", "uruchom gre", "zagraj ze mna",
-      "wlacz gre", "otworz gre", "czy mozemy zagrac", "czy mozemy zagrac razem", "czy mozesz wlaczyc gre", "czy zagramy razem"};
-  static const char* identity[] = {"who are you", "what are you", "who are you really", "what is your name", "whats your name", "tell me about yourself", "introduce yourself", "are you human", "are you a woman", "are you female", "are you a girl", "are you a real person", "are you a robot", "are you vivi", "kim jestes", "jak sie nazywasz", "jak masz na imie", "czym jestes", "przedstaw sie", "czy jestes czlowiekiem"};
-  static const char* capabilities[] = {"what can you do", "what can you do for me", "what else can you do", "what can you actually do", "what are your capabilities", "what are you capable of", "what are your features", "what commands can i use", "what commands do you support", "what voice commands can i use", "what can i ask you", "what can i ask you to do", "how can you help me", "how can you help", "tell me what you can do", "tell me what you can do for me", "can you tell me what you can do", "what games can you play", "what games do you have", "what game can we play", "what games can we play", "which game can we play", "which games can we play", "what kind of game can we play", "what can we play", "list your capabilities", "list your features", "what can you control", "co potrafisz", "co umiesz", "co mozesz zrobic", "co mozesz dla mnie zrobic", "jak mozesz mi pomoc", "jakie masz funkcje", "jakie polecenia obslugujesz", "powiedz co potrafisz", "powiedz mi co potrafisz", "w co mozemy zagrac"};
+  static const char* joke[] = {
+      "tell me a joke", "tell a joke", "tell me a funny joke", "another joke", "tell me another joke", "say a joke",
+      "give me a joke", "can you tell me a joke", "could you tell me a joke", "make me laugh", "say something funny",
+      "tell me something funny", "joke", "a joke", "surprise me", "id like a joke", "i want a joke",
+      "yes tell me a joke", "yes a joke", "yes tell me one",
+  };
+  static const char* clock[] = {
+      "what time is it", "whats the time", "what is the time", "what time is it now", "whats the time now",
+      "what is the current time", "whats the current time", "tell me the current time", "what time is it currently",
+      "what time is it currently in poland", "what time is it right now", "current time", "the time",
+      "tell me the time", "can you tell me the time", "do you know the time", "what time is it in poland",
+      "whats the time in poland", "time in poland", "what time is it here", "local time",
+  };
+  static const char* weather[] = {
+      "weather", "current weather", "weather now", "weather today", "whats the weather", "what is the weather",
+      "whats the weather like", "what is the weather like", "whats the weather like today",
+      "whats the weather today", "what is the weather today", "how is the weather", "hows the weather",
+      "hows the weather today", "how is the weather today", "hows the weather outside", "how is the weather outside",
+      "tell me the weather", "can you tell me the weather", "is it raining", "is it sunny",
+      "what is the temperature outside", "whats the temperature outside", "is it cold outside",
+      "do i need an umbrella",
+  };
+  static const char* game[] = {
+      "lets play", "let us play", "lets play a game", "let us play a game", "play a game", "play with me",
+      "play together", "can we play", "can we play a game", "do you want to play", "do you want to play a game",
+      "wanna play", "wanna play a game", "want to play a game", "i want to play", "i want to play a game",
+      "start a game", "start game", "play reflex game", "reflex game", "play tap game", "game", "lets play together",
+      "lets play a game together", "lets play quick touch", "play quick touch", "open quick touch",
+      "start quick touch", "can we play together", "can we play a game together", "can you play a game",
+      "can you play a game with me", "can you play with me", "could you play a game with me",
+      "would you like to play a game with me", "would you play a game with me", "can you start a game",
+      "can you start the game", "could you start the game", "start the game", "open the game", "launch the game",
+      "turn on the game", "can you open the game", "can you open a game", "can you turn on the game",
+      "can you start a reflex game", "can you play game with me", "will you play a game with me",
+      "can we play something", "would you like to play", "play game with me", "start a reflex game",
+      "lets play quick touch together", "play a game with me", "play the game", "i want to play with you",
+      "i want to play a game with you", "lets play the game", "lets play a reflex game", "shall we play",
+      "shall we play a game", "how about a game", "how about playing a game",
+  };
+  static const char* identity[] = {
+      "who are you", "what are you", "who are you really", "what is your name", "whats your name",
+      "tell me about yourself", "introduce yourself", "are you human", "are you a woman", "are you female",
+      "are you a girl", "are you a real person", "are you a robot", "are you vivi",
+  };
+  static const char* capabilities[] = {
+      "what can you do", "what can you do for me", "what else can you do", "what can you actually do",
+      "what are your capabilities", "what are you capable of", "what are your features", "what commands can i use",
+      "what commands do you support", "what voice commands can i use", "what can i ask you",
+      "what can i ask you to do", "how can you help me", "how can you help", "tell me what you can do",
+      "tell me what you can do for me", "can you tell me what you can do", "what games can you play",
+      "what games do you have", "what game can we play", "what games can we play", "which game can we play",
+      "which games can we play", "what kind of game can we play", "what can we play", "list your capabilities",
+      "list your features", "what can you control",
+  };
   if (matches(identity, sizeof(identity)/sizeof(*identity))) return CompanionIntent::Identity;
   if (matches(capabilities, sizeof(capabilities)/sizeof(*capabilities))) return CompanionIntent::Capabilities;
   // A short affirmative follow-up to a previous joke offer actually tells a
   // joke instead of passing the promise to a model for further explanation.
-  static const char* accept[] = {"yes", "yes please", "sure", "of course", "go ahead", "please do", "tell me one", "tell me another one",
-      "tak", "tak prosze", "jasne", "poprosze", "opowiedz"};
+  static const char* accept[] = {
+      "yes", "yes please", "sure", "of course", "go ahead", "please do", "tell me one", "tell me another one",
+  };
   const String previous = normalized(previousAnswer);
   if (matches(accept, sizeof(accept)/sizeof(*accept)) &&
       (previous.indexOf("want a joke") >= 0 || previous.indexOf("tell you a joke") >= 0 ||
-       previous.indexOf("shall i tell") >= 0 || previous.indexOf("chcesz zart") >= 0 ||
-       previous.indexOf("opowiedziec zart") >= 0))
+       previous.indexOf("shall i tell") >= 0))
     return CompanionIntent::Joke;
   if (matches(joke, sizeof(joke)/sizeof(*joke))) return CompanionIntent::Joke;
   if ((v.startsWith("tell me ") || v.startsWith("can you tell me ") || v.startsWith("could you tell me ") ||
@@ -989,27 +956,24 @@ CompanionIntent companionIntent(const String& transcript, const String& previous
   if (matches(game, sizeof(game)/sizeof(*game)) || looksLikeGameRequest(v)) return CompanionIntent::Game;
   // These explicit request prefixes still identify the tool. A named place is
   // never accepted as coordinates; the reply explicitly names the configured place/zone.
-  const bool forecast = containsWord(v, "tomorrow") || containsWord(v, "forecast") || containsWord(v, "jutro") ||
-                        containsWord(v, "prognoza") || v.indexOf("next week") >= 0;
-  if ((forecast && (containsWord(v, "weather") || containsWord(v, "pogoda") || containsWord(v, "pogode") ||
+  const bool forecast = containsWord(v, "tomorrow") || containsWord(v, "forecast") || v.indexOf("next week") >= 0;
+  if ((forecast && (containsWord(v, "weather") ||
                    containsWord(v, "rain") || containsWord(v, "snow") || containsWord(v, "sunny") ||
-                   v == "forecast" || v == "prognoza")) || v.startsWith("will it rain") ||
+                   v == "forecast")) || v.startsWith("will it rain") ||
       v.startsWith("will it snow") || v.startsWith("is it going to rain") || v.startsWith("what will the weather be")) return CompanionIntent::Forecast;
   if (v.startsWith("what time is it in ") || v.startsWith("whats the time in ") ||
-      v.startsWith("what is the time in ") || v.startsWith("ktora godzina w ")) {
+      v.startsWith("what is the time in ")) {
     // Do not mistake a question about a clock in an image for a clock tool.
     if (!containsWord(v, "picture") && !containsWord(v, "image") && !containsWord(v, "photo")) return CompanionIntent::Clock;
   }
   if (v.startsWith("whats the weather in ") || v.startsWith("what is the weather in ") ||
       v.startsWith("what is the weather like in ") || v.startsWith("whats the weather like in ") ||
       v.startsWith("hows the weather in ") || v.startsWith("how is the weather in ") ||
-      v.startsWith("weather in ") || v.startsWith("weather for ") || v.startsWith("jaka pogoda w ") ||
-      v.startsWith("jaka jest pogoda w ")) return CompanionIntent::Weather;
+      v.startsWith("weather in ") || v.startsWith("weather for ")) return CompanionIntent::Weather;
   return CompanionIntent::None;
 }
 
-String companionJoke(AssistantLanguage language, bool playful, uint32_t variant) {
-  if (language == AssistantLanguage::Polish) return selectLine<kNeutralJoke>(variant);
+String companionJoke(bool playful, uint32_t variant) {
   if (playful) return selectLine<kJoke>(variant);
   // One small functional neutral pool rather than a second full personality.
   static constexpr const char* kSimpleJokes[] = {

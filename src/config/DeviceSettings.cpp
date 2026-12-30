@@ -10,7 +10,7 @@
 
 namespace {
 constexpr char kNamespace[] = "local-ai";
-constexpr uint32_t kSchemaVersion = 7;
+constexpr uint32_t kSchemaVersion = 8;
 constexpr size_t kMaximumCaBytes = 4096;
 constexpr size_t kMaximumApiKeyBytes = 256;
 constexpr char kDefaultSetupApPassword[] = "localvision";
@@ -19,7 +19,8 @@ constexpr char kDefaultAiModel[] = "gemma-4-e2b-it-qat-q4_0";
 constexpr char kDefaultVisionModel[] = "moondream2-20250414";
 constexpr char kDefaultSttModel[] = "whisper-1";
 constexpr char kDefaultTtsModel[] = "pocket-tts";
-constexpr char kDefaultTtsVoice[] = "eponine";
+constexpr char kDefaultTtsVoice[] = "default";
+constexpr char kLegacyPocketVoice[] = "eponine";
 constexpr const char* kAllowedAiModels[] = {
     "moondream2-20250414",
     "gemma-4-e2b-it-qat-q4_0",
@@ -304,8 +305,6 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
 
   const String savedModel = preferences.getString("ai_model", settings_.aiModel);
   settings_.aiModel = isAllowedModel(savedModel) ? savedModel : String(kDefaultAiModel);
-  const String savedPlChat = preferences.getString("chat_pl_model", "");
-  settings_.polishChatModel = isAllowedModel(savedPlChat) ? savedPlChat : String();
   // v0.8.0 and older used one model for both roles. Preserve that choice.
   const String savedVision = schema >= 5
       ? preferences.getString("vision_model", settings_.visionModel)
@@ -320,10 +319,11 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     settings_.ttsVoice = isSafeName(savedVoice, 160) ? savedVoice : String(kDefaultTtsVoice);
   }
   // Migrate the old built-in presets without replacing custom model/voice IDs.
-  // English and Polish now have separate TTS routes. An English Pocket TTS
-  // model is never selected merely because the conversation is in Polish.
-  const String savedPlayfulModel = preferences.getString("tts_play_model", settings_.ttsModel);
-  settings_.playfulTtsModel = isAllowedModel(savedPlayfulModel) ? savedPlayfulModel : settings_.ttsModel;
+  // Preserve the saved English model, voice and custom voice instructions.
+  const String savedPlayfulModel = preferences.getString("tts_play_model", schema >= 4 ? settings_.ttsModel : settings_.playfulTtsModel);
+  if (isAllowedModel(savedPlayfulModel)) settings_.playfulTtsModel = savedPlayfulModel;
+  if (schema < 7 && settings_.playfulTtsModel == "pocket-tts" && settings_.ttsVoice == "default")
+    settings_.ttsVoice = kLegacyPocketVoice;
   // Optional key: older firmware has no custom style, and keeps its settings.
   const String savedStyle = preferences.getString("tts_style", "");
   settings_.playfulVoiceInstructions =
@@ -334,13 +334,9 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
   const String savedNeutral = preferences.getString("tts_neutral", neutralDefault);
   settings_.neutralTtsVoice = isSafeName(savedNeutral, 160) ? savedNeutral : neutralDefault;
   if (schema < 7 && settings_.ttsModel == "pocket-tts") {
-    if (settings_.ttsVoice == "alba" || settings_.ttsVoice == "marius") settings_.ttsVoice = kDefaultTtsVoice;
+    if (settings_.ttsVoice == "alba" || settings_.ttsVoice == "marius") settings_.ttsVoice = kLegacyPocketVoice;
     if (settings_.neutralTtsVoice == "marius") settings_.neutralTtsVoice = "alba";
   }
-  const String savedPolishModel = preferences.getString("tts_pl_model", settings_.polishTtsModel);
-  settings_.polishTtsModel = isAllowedModel(savedPolishModel) ? savedPolishModel : String("piper-pl_PL-gosia-medium-crispasr");
-  const String savedPolishVoice = preferences.getString("tts_pl_voice", settings_.polishTtsVoice);
-  settings_.polishTtsVoice = isSafeName(savedPolishVoice, 160) ? savedPolishVoice : String("default");
   settings_.eventRemarks = preferences.getBool("event_remarks", true);
   settings_.conversationOffers = preferences.getBool("conv_offers", true);
   const String savedZone = preferences.getString("clock_tz", settings_.clockTimezone);
@@ -364,17 +360,10 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
                           settings_.visionModel, settings_.visionFavorites)) {
     settings_.visionFavorites = settings_.visionModel;
   }
-  settings_.assistantLanguage =
-      preferences.getUChar("lang", static_cast<uint8_t>(settings_.assistantLanguage)) == 1
-          ? AssistantLanguage::Polish
-          : AssistantLanguage::English;
-  if (schema >= 4 && schema < 7 && settings_.assistantLanguage == AssistantLanguage::Polish &&
-      settings_.ttsModel != "pocket-tts") {
-    settings_.polishTtsModel = settings_.ttsModel;
-    settings_.polishTtsVoice = settings_.ttsVoice;
-  }
+  // Legacy language preference is read only for migration. English is now the only mode.
+  const bool wasOtherLanguage = preferences.getUChar("lang", 0) != 0;
   settings_.spokenReplies = preferences.getBool("spoken_reply", true);
-  settings_.playfulPersonality = preferences.getBool("playful", true);
+  settings_.playfulPersonality = wasOtherLanguage || preferences.getBool("playful", true);
   settings_.continuousConversation =
       preferences.getBool("cont_voice", settings_.continuousConversation);
   settings_.visionAutoApply =
@@ -393,8 +382,11 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     preferences.putString("tts_voice", settings_.ttsVoice);
     preferences.putString("tts_neutral", settings_.neutralTtsVoice);
     preferences.putString("tts_play_model", settings_.playfulTtsModel);
-    preferences.putString("tts_pl_model", settings_.polishTtsModel);
-    preferences.putString("tts_pl_voice", settings_.polishTtsVoice);
+    // Remove obsolete language-only keys without clearing any other NVS data.
+    preferences.putBool("playful", settings_.playfulPersonality);
+    for (const char* key : {"lang", "chat_pl_model", "tts_pl_model", "tts_pl_voice", "bp_pl_v1", "bn_pl_v1"}) {
+      if (preferences.isKey(key)) preferences.remove(key);
+    }
     preferences.putBool("event_remarks", settings_.eventRemarks);
     preferences.putString("chat_favs", settings_.chatFavorites);
     preferences.putString("vision_favs", settings_.visionFavorites);
@@ -461,8 +453,6 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   } else if (preferences.isKey("tts_style")) {
     ok = preferences.remove("tts_style") && ok;
   }
-  ok = preferences.putString("tts_pl_model", candidate.polishTtsModel) > 0 && ok;
-  ok = preferences.putString("tts_pl_voice", candidate.polishTtsVoice) > 0 && ok;
   ok = preferences.putBool("event_remarks", candidate.eventRemarks) == 1 && ok;
   ok = preferences.putBool("conv_offers", candidate.conversationOffers) == 1 && ok;
   ok = preferences.putString("clock_tz", candidate.clockTimezone) > 0 && ok;
@@ -470,7 +460,6 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
     if (value.length()) ok = preferences.putString(key, value) > 0 && ok;
     else if (preferences.isKey(key)) ok = preferences.remove(key) && ok;
   };
-  saveOptional("chat_pl_model", candidate.polishChatModel);
   saveOptional("clock_ntp", candidate.clockNtpServer);
   saveOptional("weather_place", candidate.weatherPlace);
   saveOptional("weather_lat", candidate.weatherLatitude);
@@ -481,9 +470,6 @@ bool DeviceSettingsStore::save(const DeviceSettings& candidate, String& error) {
   normalizeModelList(candidate.visionFavorites, candidate.visionModel, visionList);
   ok = preferences.putString("chat_favs", chatList) > 0 && ok;
   ok = preferences.putString("vision_favs", visionList) > 0 && ok;
-  ok = preferences.putUChar("lang", static_cast<uint8_t>(candidate.assistantLanguage)) ==
-           sizeof(uint8_t) &&
-       ok;
   ok = preferences.putBool("spoken_reply", candidate.spokenReplies) == 1 && ok;
   ok = preferences.putBool("playful", candidate.playfulPersonality) == 1 && ok;
   ok = preferences.putBool("cont_voice", candidate.continuousConversation) == 1 && ok;
@@ -564,7 +550,7 @@ bool DeviceSettingsStore::saveControls(const uint8_t brightness,
 }
 
 bool DeviceSettingsStore::saveAssistantPreferences(
-    const String& aiModel, const AssistantLanguage language,
+    const String& aiModel,
     const bool continuousConversation, const bool visionAutoApply,
     const uint8_t standbyMinutes, String& error) {
   if (!isAllowedModel(aiModel)) {
@@ -583,7 +569,6 @@ bool DeviceSettingsStore::saveAssistantPreferences(
   }
   bool ok = true;
   ok = preferences.putString("ai_model", aiModel) > 0 && ok;
-  ok = preferences.putUChar("lang", static_cast<uint8_t>(language)) == sizeof(uint8_t) && ok;
   ok = preferences.putBool("cont_voice", continuousConversation) == 1 && ok;
   ok = preferences.putBool("auto_frame", visionAutoApply) == 1 && ok;
   ok = preferences.putUChar("standby_min", standbyMinutes) == sizeof(uint8_t) && ok;
@@ -594,7 +579,6 @@ bool DeviceSettingsStore::saveAssistantPreferences(
   }
 
   settings_.aiModel = aiModel;
-  settings_.assistantLanguage = language;
   settings_.continuousConversation = continuousConversation;
   settings_.visionAutoApply = visionAutoApply;
   settings_.standbyMinutes = standbyMinutes;
@@ -603,28 +587,24 @@ bool DeviceSettingsStore::saveAssistantPreferences(
 
 // Only spoken startup remarks persist their rotation, at most one small
 // NVS write per boot. Versioned keys keep future pool changes independent.
-static const char* bootReplyKey(const bool playful, const AssistantLanguage language) {
-  const bool polish = language == AssistantLanguage::Polish;
-  return playful ? (polish ? "bp_pl_v1" : "bp_en_v1")
-                 : (polish ? "bn_pl_v1" : "bn_en_v1");
+static const char* bootReplyKey(const bool playful) {
+  return playful ? "bp_en_v1" : "bn_en_v1";
 }
 
-uint32_t DeviceSettingsStore::loadBootReplyHistory(const bool playful,
-                                                  const AssistantLanguage language) const {
+uint32_t DeviceSettingsStore::loadBootReplyHistory(const bool playful) const {
   Preferences preferences;
   if (!preferences.begin(kNamespace, true)) return 0xFF000000U;
   const uint32_t history = preferences.getUInt(
-      bootReplyKey(playful, language), 0xFF000000U);
+      bootReplyKey(playful), 0xFF000000U);
   preferences.end();
   return history;
 }
 
 bool DeviceSettingsStore::saveBootReplyHistory(const bool playful,
-                                               const AssistantLanguage language,
                                                const uint32_t history) {
   Preferences preferences;
   if (!preferences.begin(kNamespace, false)) return false;
-  const bool ok = preferences.putUInt(bootReplyKey(playful, language), history) == sizeof(history);
+  const bool ok = preferences.putUInt(bootReplyKey(playful), history) == sizeof(history);
   preferences.end();
   return ok;
 }
@@ -692,12 +672,10 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     return false;
   }
   if (!isAllowedModel(candidate.aiModel) ||
-      (candidate.polishChatModel.length() && !isAllowedModel(candidate.polishChatModel)) ||
       !isAllowedModel(candidate.visionModel) ||
       !isAllowedModel(candidate.sttModel) ||
       !isAllowedModel(candidate.ttsModel) ||
-      !isAllowedModel(candidate.playfulTtsModel) ||
-      !isAllowedModel(candidate.polishTtsModel)) {
+      !isAllowedModel(candidate.playfulTtsModel)) {
     error = "One of the configured model names contains unsupported characters.";
     return false;
   }
@@ -708,8 +686,7 @@ bool DeviceSettingsStore::validateCore(const DeviceSettings& candidate,
     return false;
   }
   if (!isSafeName(candidate.ttsVoice, 160) ||
-      !isSafeName(candidate.neutralTtsVoice, 160) ||
-      !isSafeName(candidate.polishTtsVoice, 160)) {
+      !isSafeName(candidate.neutralTtsVoice, 160)) {
     error = "The TTS voice must contain 1 to 160 characters and no line breaks.";
     return false;
   }

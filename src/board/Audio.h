@@ -43,7 +43,7 @@ class Audio {
   AudioCaptureResult captureUtterance(OwnedBuffer& wav, String& error,
                                       AudioCancelCallback cancelCallback,
                                       AudioLevelCallback levelCallback,
-                                      void* callbackContext, bool strictVoiceActivity = false);
+                                      void* callbackContext);
 
   // Retained for diagnostics and compatibility with older scripts. New voice
   // conversations use captureUtterance().

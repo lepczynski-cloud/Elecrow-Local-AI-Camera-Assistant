@@ -107,7 +107,6 @@ constexpr uint8_t ICON_CHECK = 16;
 constexpr uint8_t ICON_ERROR = 17;
 constexpr uint8_t ICON_SLEEP = 18;
 constexpr uint8_t ICON_MODEL = 19;
-constexpr uint8_t ICON_LANGUAGE = 20;
 constexpr uint8_t ICON_NEXT = 21;
 constexpr uint8_t ICON_STOP = 22;
 
@@ -475,8 +474,8 @@ void Display::showAssistantSettings(const UiAssistantState& assistant) {
   assistant_ = assistant;
   drawBackground();
   drawHeader("ASSISTANT", "Tap a model to cycle", true);
-  drawButton(10, 48, 220, 48, "Language", ICON_LANGUAGE, true, false,
-             assistant.language);
+  drawButton(10, 48, 220, 48, "Voice profile", ICON_VOLUME, true, false,
+             assistant.playfulPersonality ? "English / Playful" : "English / Neutral");
   drawModelButton(10, 100, 220, 56, "Chat model", ICON_MODEL, assistant.model);
   drawButton(10, 160, 220, 48, assistant.directBackend ? "Models & setup" : "Setup AP",
              ICON_NEXT, true, false, assistant.directBackend ? "Chat / vision favorites" : "Gateway settings");
@@ -503,7 +502,7 @@ void Display::showBehaviorSettings(const UiAssistantState& assistant) {
   drawBackground();
   drawHeader("BEHAVIOR", "Tap a large row to change it", true);
   drawButton(10, 49, 220, 52, "Voice & profile", ICON_VOLUME, true, false,
-             assistant.language == "Polish" ? "Polish / neutral" : assistant.playfulPersonality ? "Playful / feminine" : "Neutral");
+             assistant.playfulPersonality ? "Playful / feminine" : "Neutral");
   drawButton(10, 107, 220, 48,
              assistant.continuousConversation ? "Continuous: ON" : "Continuous: OFF",
              ICON_MIC, true, assistant.continuousConversation);
@@ -524,8 +523,8 @@ void Display::showSpeechSettings(const UiAssistantState& assistant) {
   drawButton(10, 48, 220, 32,
              assistant.spokenReplies ? "Spoken replies: ON" : "Spoken replies: OFF",
              ICON_VOLUME, true, assistant.spokenReplies);
-  drawButton(10, 84, 220, 42, assistant.language == "Polish" ? "Polish: Neutral" : assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
-             ICON_AI, assistant.language != "Polish", assistant.playfulPersonality, assistant.activeVoice);
+  drawButton(10, 84, 220, 42, assistant.playfulPersonality ? "Profile: Playful" : "Profile: Neutral",
+             ICON_AI, true, assistant.playfulPersonality, assistant.activeVoice);
   drawButton(10, 130, 220, 32, assistant.eventRemarks ? "Auto remarks: ON" : "Auto remarks: OFF",
              ICON_AI, true, assistant.eventRemarks);
   drawButton(10, 166, 220, 32, "Test speaker (tone)", ICON_VOLUME);
@@ -1236,12 +1235,6 @@ void Display::drawIcon(const uint8_t icon, const int centerX,
       gfx.fillCircle(centerX - 4 * s, centerY, 2 * s, color);
       gfx.fillCircle(centerX + 4 * s, centerY, 2 * s, color);
       break;
-    case ICON_LANGUAGE:
-      gfx.drawCircle(centerX, centerY, 10 * s, color);
-      gfx.drawFastHLine(centerX - 9 * s, centerY, 18 * s, color);
-      gfx.drawArc(centerX, centerY, 10 * s, 5 * s, 0, 360, color);
-      gfx.drawFastVLine(centerX, centerY - 9 * s, 18 * s, color);
-      break;
     case ICON_STOP:
       gfx.fillRoundRect(centerX - 8 * s, centerY - 8 * s, 16 * s, 16 * s,
                         3 * s, color);
@@ -1469,7 +1462,7 @@ UiAction Display::actionForPoint(const uint16_t x, const uint16_t y) const {
       if (inside(x, y, 10, 145, 220, 79)) return UiAction::OpenNetworkSettings;
       break;
     case UiScreen::AssistantSettings:
-      if (inside(x, y, 10, 48, 220, 48)) return UiAction::ToggleLanguage;
+      if (inside(x, y, 10, 48, 220, 48)) return UiAction::OpenSpeechSettings;
       if (inside(x, y, 10, 100, 220, 56)) return UiAction::NextModel;
       if (inside(x, y, 10, 160, 220, 48)) return UiAction::OpenModelSettings;
       if (inside(x, y, 10, 212, 220, 48)) return UiAction::OpenBehaviorSettings;
@@ -1552,8 +1545,8 @@ String Display::displaySafe(const String& input) {
       continue;
     }
 
-    // Font0 is ASCII-only. Transliterate common Polish UTF-8 letters so Polish
-    // mode remains readable instead of displaying question marks.
+    // Font0 is ASCII-only. Transliterate common accented letters in place names
+    // and model responses instead of displaying question marks.
     if (i + 1 < input.length()) {
       const uint8_t d = static_cast<uint8_t>(input[i + 1]);
       char replacement = 0;

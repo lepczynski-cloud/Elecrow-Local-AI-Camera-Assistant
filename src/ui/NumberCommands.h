@@ -18,7 +18,7 @@ struct Answer { Result result = Result::NotHandled; int32_t value = 0; };
 using Random = uint32_t (*)();
 
 inline std::vector<std::string> tokens(std::string text) {
-  // The caller supplies normalized Polish accents. Preserve signed integers.
+  // Preserve signed integers while normalizing English commands.
   for (size_t i = 0; i < text.size(); ++i) {
     const unsigned char c = static_cast<unsigned char>(text[i]);
     if (text[i] == '\'') continue;
@@ -41,15 +41,15 @@ inline std::vector<std::string> tokens(std::string text) {
   while (!out.empty() &&
          (out.front() == "vivi" || out.front() == "vivy" || out.front() == "vv" ||
           out.front() == "bb" || out.front() == "baby" || out.front() == "hey" ||
-          out.front() == "please" || out.front() == "prosze" || out.front() == "now" ||
+          out.front() == "please" || out.front() == "now" ||
           out.front() == "okay" || out.front() == "ok" || out.front() == "then" ||
           out.front() == "and" || out.front() == "so" || out.front() == "well" ||
-          out.front() == "teraz" || out.front() == "potem" || out.front() == "i")) {
+          out.front() == "i")) {
     out.erase(out.begin());
   }
   while (!out.empty() &&
-         (out.back() == "vivi" || out.back() == "please" || out.back() == "prosze" ||
-          out.back() == "now" || out.back() == "thanks" || out.back() == "dzieki")) {
+         (out.back() == "vivi" || out.back() == "please" ||
+          out.back() == "now" || out.back() == "thanks")) {
     out.pop_back();
   }
   return out;
@@ -72,10 +72,9 @@ inline bool containsAny(const std::vector<std::string>& t,
 
 inline bool integer(const std::string& s, int32_t& v) {
   static const char* en[] = {"zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty"};
-  static const char* pl[] = {"zero","jeden","dwa","trzy","cztery","piec","szesc","siedem","osiem","dziewiec","dziesiec","jedenascie","dwanascie","trzynascie","czternascie","pietnascie","szesnascie","siedemnascie","osiemnascie","dziewietnascie","dwadziescia"};
-  for (int32_t i = 0; i <= 20; ++i) if (s == en[i] || s == pl[i]) { v = i; return true; }
-  if (s == "hundred" || s == "sto") { v = 100; return true; }
-  if (s == "thousand" || s == "tysiac") { v = 1000; return true; }
+  for (int32_t i = 0; i <= 20; ++i) if (s == en[i]) { v = i; return true; }
+  if (s == "hundred") { v = 100; return true; }
+  if (s == "thousand") { v = 1000; return true; }
   if (s.empty()) return false;
   size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
   if (i == s.size() || s.size() > 9) return false;
@@ -91,16 +90,15 @@ inline bool integer(const std::string& s, int32_t& v) {
 
 inline bool readInt(const std::vector<std::string>& t, size_t& pos, int32_t& v) {
   if (pos >= t.size()) return false;
-  bool neg = is(t[pos], {"minus", "negative", "ujemne", "ujemny"});
+  bool neg = is(t[pos], {"minus","negative"});
   if (neg) ++pos;
   if (pos >= t.size()) return false;
 
   static const char* enTens[] = {"twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"};
-  static const char* plTens[] = {"dwadziescia","trzydziesci","czterdziesci","piecdziesiat","szescdziesiat","siedemdziesiat","osiemdziesiat","dziewiecdziesiat"};
   int32_t n = 0;
   bool found = false;
   for (size_t i = 0; i < 8; ++i) {
-    if (t[pos] == enTens[i] || t[pos] == plTens[i]) {
+    if (t[pos] == enTens[i]) {
       n = 20 + static_cast<int32_t>(10 * i);
       found = true;
       break;
@@ -132,20 +130,15 @@ inline uint32_t uniform(uint32_t span, Random rng) {
 }
 
 inline bool referenceWord(const std::string& s) {
-  return is(s, {"it","that","this","the","your","my","our","last","previous","selected",
-                "chosen","number","result","answer","one","value","you","picked","pick","chose",
-                "choose","just","before","earlier","current","same","again","tej","te","ta","to",
-                "liczby","liczbe","niej","niego","tego","wyniku","ostatniej","poprzedniej","wybranej"});
+  return is(s, {"it","that","this","the","your","my","our","last","previous","selected","chosen","number","result","answer","one","value","you","picked","pick","chose","choose","just","before","earlier","current","same","again","to"});
 }
 
 inline bool trailingFiller(const std::string& s) {
-  return is(s, {"please","prosze","now","teraz","more","again","jeszcze","dalej","for","me","mi",
-                "at","random","randomly","any","whatever","you","like","want","chcesz"});
+  return is(s, {"please","now","more","again","for","me","at","random","randomly","any","whatever","you","like","want"});
 }
 
 inline bool deviceWordPresent(const std::vector<std::string>& t) {
-  return containsAny(t, {"volume","speaker","sound","brightness","screen","display","light","led","rgb",
-                         "glosnosc","dzwiek","jasnosc","ekran","swiatlo","dioda"});
+  return containsAny(t, {"volume","speaker","sound","brightness","screen","display","light","led","rgb"});
 }
 
 struct Operation {
@@ -161,9 +154,9 @@ inline Operation findOperation(const std::vector<std::string>& t, size_t start) 
   const size_t limit = std::min(t.size(), start + 10U);
   for (size_t i = start; i < limit; ++i) {
     const std::string& w = t[i];
-    if (is(w, {"add","plus","dodaj"})) return {'+', i, 1, 0, false};
+    if (is(w, {"add","plus"})) return {'+', i, 1, 0, false};
     if (is(w, {"ad","at"})) return {'+', i, 1, 0, true};
-    if (is(w, {"subtract","substract","minus","deduct","odejmij"})) return {'-', i, 1, 0, false};
+    if (is(w, {"subtract","substract","minus","deduct"})) return {'-', i, 1, 0, false};
     if (w == "take" && i + 1 < t.size() && t[i + 1] == "away") return {'-', i, 2, 0, false};
     if (w == "take" && i + 2 < t.size()) {
       size_t probe = i + 1U;
@@ -171,12 +164,12 @@ inline Operation findOperation(const std::vector<std::string>& t, size_t start) 
       if (readInt(t, probe, amount) && probe < t.size() &&
           is(t[probe], {"away","off","from"})) return {'-', i, 1, 0, false};
     }
-    if (is(w, {"increase","zwieksz"})) return {'+', i, 1, 0, false};
-    if (is(w, {"decrease","zmniejsz"})) return {'-', i, 1, 0, false};
-    if (is(w, {"multiply","times","pomnoz"})) return {'*', i, 1, 0, false};
-    if (is(w, {"double","podwoj"})) return {'*', i, 1, 2, false};
-    if (is(w, {"triple","potroj"})) return {'*', i, 1, 3, false};
-    if (is(w, {"divide","podziel"})) return {'/', i, 1, 0, false};
+    if (is(w, {"increase"})) return {'+', i, 1, 0, false};
+    if (is(w, {"decrease"})) return {'-', i, 1, 0, false};
+    if (is(w, {"multiply","times"})) return {'*', i, 1, 0, false};
+    if (is(w, {"double"})) return {'*', i, 1, 2, false};
+    if (is(w, {"triple"})) return {'*', i, 1, 3, false};
+    if (is(w, {"divide"})) return {'/', i, 1, 0, false};
     if (is(w, {"halve","half"})) return {'/', i, 1, 2, false};
   }
   return found;
@@ -191,7 +184,7 @@ inline Answer handle(const std::string& input, Memory& memory, Random rng) {
   // Refuse ambiguous/long or explicitly negated requests rather than act on them.
   if (input.size() > 300) return {};
   auto t = tokens(input);
-  if (t.empty() || containsAny(t, {"not","dont","never","nie"})) return {};
+  if (t.empty() || containsAny(t, {"not","dont","never"})) return {};
 
   size_t start = 0;
   if (t.size() >= 2 && is(t[0], {"can","could","would","will"}) && t[1] == "you") start = 2;
@@ -199,15 +192,14 @@ inline Answer handle(const std::string& input, Memory& memory, Random rng) {
     start = 2;
     if (start < t.size() && t[start] == "you") ++start;
     if (start < t.size() && t[start] == "to") ++start;
-  } else if (t.size() >= 2 && t[0] == "czy" && is(t[1], {"mozesz","moglabys"})) start = 2;
-  while (start < t.size() && is(t[start], {"please","prosze","now","teraz","then","potem","and","i"})) ++start;
+  }
+  while (start < t.size() && is(t[start], {"please","now","then","and","i"})) ++start;
   if (start >= t.size()) return {};
 
   // Ask for the remembered number without invoking a language model.
   if ((t.size() - start == 2 && t[start] == "last" && t[start + 1] == "number") ||
       (t[start] == "what" && contains(t, "number") && containsAny(t, {"pick","picked","choose","chose","selected"})) ||
-      (t[start] == "which" && contains(t, "number") && containsAny(t, {"pick","picked","choose","chose"})) ||
-      (t[start] == "jaka" && contains(t, "liczbe") && containsAny(t, {"wybralas","wylosowalas"}))) {
+      (t[start] == "which" && contains(t, "number") && containsAny(t, {"pick","picked","choose","chose"}))) {
     return memory.known ? Answer{Result::Remembered, memory.value} : Answer{Result::NoNumber, 0};
   }
 
@@ -221,7 +213,7 @@ inline Answer handle(const std::string& input, Memory& memory, Random rng) {
     // "increase it by three", "multiply that number by two" and similar.
     if (operand == 0) {
       while (p < t.size() && (referenceWord(t[p]) || is(t[p], {"a","an","another","the","value"}))) ++p;
-      if (p < t.size() && is(t[p], {"by","o","przez","razy"})) ++p;
+      if (p < t.size() && is(t[p], {"by","o"})) ++p;
       while (p < t.size() && is(t[p], {"a","an","another","the"})) ++p;
       if (!readInt(t, p, operand)) return {Result::BadOperation, 0};
     }
@@ -235,7 +227,7 @@ inline Answer handle(const std::string& input, Memory& memory, Random rng) {
     // is accepted only when the prefix explicitly refers to remembered state.
     if (operation.pos > start && !referenceSeen) return {};
     while (p < t.size()) {
-      if (is(t[p], {"to","from","away","off","by","do","od","o","przez","razy","and","then","more"})) {
+      if (is(t[p], {"to","from","away","off","by","do","o","and","then","more"})) {
         ++p;
         continue;
       }
@@ -263,15 +255,15 @@ inline Answer handle(const std::string& input, Memory& memory, Random rng) {
 
   // Explicit random-number requests. The parser accepts harmless STT filler,
   // but a range must still be a clear bounded integer range.
-  const bool numberNoun = containsAny(t, {"number","integer","liczbe","liczba","liczby"});
-  const bool randomWord = containsAny(t, {"random","randomly","arbitrary","losowa","losowy","dowolna","dowolny"});
-  const bool pickVerb = containsAny(t, {"pick","choose","select","generate","draw","roll","wybierz","wylosuj","losuj","podaj","give","tell","take","think"});
+  const bool numberNoun = containsAny(t, {"number","integer"});
+  const bool randomWord = containsAny(t, {"random","randomly","arbitrary"});
+  const bool pickVerb = containsAny(t, {"pick","choose","select","generate","draw","roll","give","tell","take","think"});
   if (numberNoun && (pickVerb || randomWord)) {
     int32_t lo = 1, hi = 100;
     size_t range = t.size();
     bool upperOnly = false;
     for (size_t i = start; i < t.size(); ++i) {
-      if (is(t[i], {"between","from","od","pomiedzy","miedzy"})) { range = i + 1U; break; }
+      if (is(t[i], {"between","from"})) { range = i + 1U; break; }
       if (t[i] == "up" && i + 1U < t.size() && t[i + 1U] == "to") {
         range = i + 2U;
         lo = 1;

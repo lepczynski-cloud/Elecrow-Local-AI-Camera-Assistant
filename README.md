@@ -2,7 +2,7 @@
 
 **Vivi (Local Vision)** turns the Elecrow AI Camera Development Board (`SAD00006D`) into a very personal local desk assistant. Talk, play, give real voice commands or confirm a camera frame for AI analysis. Vivi is an ESP32 device with a voice and personality, not a person.
 
-Current release: **v0.9.5**
+Current release: **v0.9.6**
 
 [Update the device](https://local-vision.lepczynski.it/) · [Issues](https://github.com/lepczynski-cloud/Elecrow-Local-AI-Camera-Assistant/issues) · [Blog](https://lepczynski.it/) · [YouTube](https://www.youtube.com/@WojciechLepczynski)
 
@@ -46,13 +46,12 @@ This repository contains only the device firmware, its temporary setup portal, t
 - general voice questions without an image
 - spoken answers enabled by default when a compatible TTS model is available, with a saved touchscreen mute toggle
 - the previous answer remains visible while listening for a follow-up; the microphone closes after about 20 seconds without detected speech
-- Neutral and Vivi (Playful) profiles, with original English Vivi replies, neutral Polish replies and optional boot, menu and camera remarks
+- Two English voice profiles: Vivi (Playful, default) and Neutral, with optional boot, menu and camera remarks
 - Saved chat and vision model favorites, selectable on the touchscreen
 - Separate offline speaker-tone and LocalAI voice tests
 - display text before synthesizing speech, with bounded LocalAI chat retries and separate chat, vision and voice status
 - actual voice commands and touch controls for screen brightness, volume, white camera light, RGB light and standby
 - English Quick Touch game with persistent local spoken feedback, and a local random-number and integer-maths tool
-- English and Polish assistant modes
 - direct connection to an official LocalAI container
 - optional connection to another OpenAI-compatible local service
 - optional compatibility with the earlier signed Local Vision gateway
@@ -76,7 +75,7 @@ Try the following commands. The device handles supported actions directly instea
 | “Set volume to 50 percent” / “Set brightness to 60 percent” | Changes actual settings |
 | “What can you see?” | Opens frame confirmation before image analysis |
 
-The numeric result stays in RAM until replaced or rebooted; it does not depend on the chat history. Supported operations include adding, subtracting, multiplying and exact integer division. Follow-up forms such as “and add three”, “take two away from it”, “double it” and common STT variants are handled locally. Ambiguous arithmetic is rejected instead of being sent to the language model with a possibly stale number. Complex expressions and arbitrary actions are not executed. Other questions use LocalAI. English and Polish support the local identity, number and supported command routes; game speech is English.
+The numeric result stays in RAM until replaced or rebooted; it does not depend on the chat history. Supported operations include adding, subtracting, multiplying and exact integer division. Follow-up forms such as “and add three”, “take two away from it”, “double it” and common STT variants are handled locally. Ambiguous arithmetic is rejected instead of being sent to the language model with a possibly stale number. Complex expressions and arbitrary actions are not executed. Other questions use LocalAI. All conversation, local commands and game speech use English.
 
 Game and clock commands tolerate a wake word, politeness and common speech-to-text variations. During continuous conversation, the firmware waits briefly after playback and blocks a recent speaker echo or duplicated transcript so a time, weather or game reply is not executed repeatedly when the user is silent.
 
@@ -216,14 +215,13 @@ Open **Models** in the LocalAI web interface and install:
 | Chat | `gemma-4-e2b-it-qat-q4_0` |
 | Vision | `moondream2-20250414` |
 | Speech-to-text | `whisper-1` |
-| Text-to-speech | `pocket-tts` |
-| Pocket TTS voices (English) | `eponine` (Playful), `alba` (Neutral) |
-| Optional expressive English TTS | `qwen3-tts-cpp-1.7b-voicedesign` |
-| Polish TTS (install separately) | `omnivoice-cpp` (try for natural speech), or `piper-pl_PL-gosia-medium-crispasr`, voice `default` |
+| Vivi (Playful, default) TTS | `qwen3-tts-cpp-1.7b-voicedesign`, voice `default` |
+| Neutral TTS | `pocket-tts`, voice `alba` |
+| Lightweight Playful alternative | `pocket-tts`, voice `eponine`, `azelma` or `cosette` |
 
-These are examples from the LocalAI model gallery and documentation, not required downloads. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` and `eponine` are voice names, not separate models.
+Install the models for the functions and profiles you want to use; the default Playful voice requires VoiceDesign. Choose models appropriate for your host. Moondream is a small vision model, not an ideal general-purpose chat model. You can use one compatible multimodal model for both roles or choose different models. If upgrading from v0.8.0, your previous combined model is initially retained for both roles. Model names must exactly match the identifiers returned by `GET /v1/models`. `alba` and `eponine` are voice names, not separate models.
 
-Pocket TTS is a lightweight English example. For Polish speech output, install a LocalAI TTS model that supports Polish, then enter that model and its supported voice in the camera portal. Vision and transcription can still work when TTS is not installed.
+The camera sends English STT and chat requests. Vision and transcription can still work with speech output disabled or a TTS model unavailable.
 
 ### 4. Optional API key
 
@@ -252,7 +250,7 @@ The key is optional. Keep LocalAI on a trusted LAN and do not expose port `8080`
 7. Select **LocalAI direct**.
 8. Enter the server private IPv4 address and port `8080`.
 9. Enter the optional LocalAI API key (leave it empty if authentication is disabled). Tap **Detect LocalAI / load models** to test the connection from the camera itself and populate the installed model lists. Successful discovery selects LocalAI direct in the form, but does not save anything until you confirm.
-10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Add favorite chat and vision IDs from the installed lists (up to eight per role, including the selected ID). Enter the model and voice for each English profile, and the separate Polish TTS model and voice. See [language and voice setup](docs/LOCALAI_SETUP.md#english-and-polish).
+10. Select the chat, vision, STT and TTS models from the lists, or enter their exact IDs manually. Add favorite chat and vision IDs from the installed lists (up to eight per role, including the selected ID). Enter the model and voice for each English profile. See [voice setup](docs/LOCALAI_SETUP.md#english-voice-profiles).
 11. If the camera is not connected to its saved Wi-Fi yet, enter the model IDs manually, save, then reopen Setup AP to discover models. Optionally edit the device name, AP name and AP password.
 12. Select **Save and restart**. On the camera, open **Settings > Network + health > Check services**. The API connection and the four model names are checked independently using `/v1/models`.
 
@@ -264,9 +262,9 @@ A single LocalAI instance can serve this camera, the CrowPanel assistant and oth
 
 Models are installed once on the LocalAI host. Every device keeps its own server address, optional API key and selected model names. Concurrent vision, chat, STT and TTS requests still share the host CPU, RAM and GPU memory, so a small server may need requests to be staggered or heavier models to be split across separate LocalAI instances.
 
-### English and Polish
+### English voice profiles
 
-The easiest complete voice setup is English because the documented Pocket TTS example loads an English model by default. Polish text answers and Polish speech recognition can be used with a suitable chat model and `whisper-1`. Spoken Polish answers require a LocalAI TTS model and voice that explicitly support Polish. TTS can also be disabled using **Voice > Spoken replies** while camera analysis, chat and transcription continue to work. See the [Polish configuration notes](docs/LOCALAI_SETUP.md#konfiguracja-po-polsku).
+Vivi speaks English only. **Playful** is the default on a fresh installation. **Neutral** is selectable on the touchscreen or in Setup AP. Updates retain the previously configured English models, speakers, custom voice descriptions and explicit English profile choice. An installation last set to the retired language mode returns to Playful automatically without a factory reset.
 
 ### Voice, personality and quick replies
 
@@ -274,13 +272,13 @@ Open **Voice > Start conversation**. Audio output is enabled by default; tap **S
 
 The answer appears as soon as LocalAI returns its final text, before TTS is requested. The optional **Playful English voice description (VoiceDesign)** in Setup AP lets you tune the acting and timbre of a supported model without reflashing; leave it blank for the original built-in Vivi design. In continuous mode, a small status line shows when the mic is on, recording, transcribing or preparing speech. After about 20 seconds without detected speech, the device closes the mic. English Vivi can offer two bounded touch-confirmed invitations before saying goodbye; other profiles end the session normally. The last answer stays on screen until the next answer or standby. Tap **Ask again** to start a new listening session. Normal voice answers are brief (ideally 8–18 words) and usually synthesized in one WAV, avoiding the pause between separate requests. Ask “Tell me more” or “the long version” for a longer answer. During an active direct-LocalAI voice session, one bounded previous text exchange is retained in RAM for follow-up questions; it is cleared when the session ends. Vivi occasionally invites a joke or a new topic, and “What should we talk about?” or “Surprise me” uses local reply pools. Long answers are spoken in larger UTF-8-safe chunks without truncating them; these may still pause while the next WAV is generated. In a voice session, tap **Interrupt** or press BOOT during playback to take the turn: Vivi briefly acknowledges you, then opens the mic. Back stops and returns Home; Stop during listening ends the session. If TTS fails, the answer stays visible and listening pauses until Ask again. The mic remains closed during playback; spoken barge-in is not implemented. HTTP requests are still synchronous, so a touch during synthesis may need to wait until the request finishes.
 
-**Profile: Playful** (Vivi) is the default for new installations. It uses Pocket TTS `eponine` as a lightweight English voice, with cheeky double meanings, quick comebacks and light flirtation without profanity. **Neutral** uses the existing `alba` English voice and straightforward replies. For more expressive speech, install LocalAI's optional `qwen3-tts-cpp-1.7b-voicedesign` model and select it only for Playful in Setup AP. The camera supplies an original adult, silky, breathy, playfully seductive voice-style description with expressive pitch, pauses and comic timing, not a cloned reference voice. Pocket TTS uses fixed voices; try `azelma` or `cosette` as alternatives to `eponine`. Existing selections are not changed automatically. Voice quality and latency depend on the backend; audition using Test selected voice. See [voice setup and comparison](docs/LOCALAI_SETUP.md#more-expressive-vivi). English and Polish TTS are configured independently. For a more natural Polish voice, try `omnivoice-cpp` or `omnivoice-cpp-hq` with voice `default`. Optionally set a separate Polish chat model in Setup AP. Existing English profiles remain unchanged. As a lightweight fallback, use the installed `piper-pl_PL-gosia-medium-crispasr` ID (if available in your gallery) or the manually configured `piper-pl-gosia` alias as described in the [LocalAI setup guide](docs/LOCALAI_SETUP.md#konfiguracja-po-polsku). The firmware matches the three known Gosia IDs (including the old misspelling) against `/v1/models`. Polish always uses the neutral style and its configured speaker; English Pocket TTS is not used as a fallback. The old English presets migrate automatically; custom choices and the active personality are preserved. The compatibility gateway controls its own voice.
+**Profile: Playful** (Vivi) is the default for new installations. Install `qwen3-tts-cpp-1.7b-voicedesign` in LocalAI and use voice `default`. The firmware retains the original VoiceDesign description from the working 0.9.3 English release, with a warm, lightly husky, alluring and playful delivery. Vivi uses cheeky double meanings, quick comebacks and light flirtation without profanity. **Neutral** uses `pocket-tts` / `alba` and straightforward replies. For a lighter Playful model, use `pocket-tts` / `eponine` (or `azelma` or `cosette`). Previously saved English voice models, speaker IDs and custom descriptions are preserved to avoid changing a working voice. A fixed Pocket TTS voice cannot reliably follow acting instructions. Voice quality and latency depend on the backend; audition using Test selected voice. See [voice setup and comparison](docs/LOCALAI_SETUP.md#more-expressive-vivi). The compatibility gateway controls its own voice.
 
 In **Settings > Assistant > Voice & behavior > Voice & profile**, switch **Auto remarks** on/off independently of spoken answers. When enabled (default), the direct LocalAI assistant says a short introduction after boot if its TTS is available. Vivi also makes occasional remarks when opening the camera, saving options or switching lights/models. Sustained very dark preview frames can trigger one playful comment per dark episode; darkness is only a local brightness heuristic, not proof of an obstructed lens. Automatic speech does not enable the microphone or send preview frames to LocalAI. Remarks are debounced and rate-limited (at least eight seconds apart), and can be skipped during busy operations or when TTS is unavailable. The UI remains serial while the speech request is in flight; for faster menu interaction disable Auto remarks, especially with larger TTS models.
 
-The 33 reply pools contain 275 single-language lines: English Vivi and neutral Polish only, plus a few fixed functional English prompts. Each pool rotates in random order without repetition until exhausted; the next cycle also avoids repeating the last line. The 12 Vivi boot introductions and the 3 Polish neutral introductions retain their separate history across restarts in NVS; other pools retain history in RAM until reboot. Neutral English questions go to the LLM instead of a second stored reply bank.
+Vivi's original English reply pools rotate in random order without repetition until exhausted. The next cycle also avoids repeating the last line. The 12 Playful boot introductions retain their history across restarts in NVS; other pools retain history in RAM until reboot. Neutral uses essential functional messages, local tools and ordinary model replies instead of a second full personality bank.
 
-Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?`, `Flirt with me` or `You are cute` (Polish equivalents: `Cześć`, `Opowiedz mi żart`, `Dogryź mi`, `Jak się masz?`, `Jesteś urocza`). In English Playful or neutral Polish, these complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. No third-party voice recordings are bundled.
+Try `Hello`, `Tell me a joke`, `Roast me`, `How are you?`, `Flirt with me` or `You are cute`. In Playful, these complete short phrases can select original replies directly on the ESP32 without a chat-model call. STT and optional TTS still use LocalAI. Explicit hardware commands and image questions retain their normal routing. No third-party voice recordings are bundled.
 
 ### Switch saved models without restarting
 

@@ -160,15 +160,15 @@ Sky classify(int code) {
     default: return Sky::Unknown;
   }
 }
-const char* description(Sky sky, bool pl, bool day, int code) {
+const char* description(Sky sky, bool day, int code) {
   switch (sky) {
-    case Sky::Clear: return pl ? (day ? "słonecznie" : "bezchmurnie") : (day ? "sunny" : "clear");
-    case Sky::Cloud: return pl ? (code == 3 ? "pochmurno" : "częściowe zachmurzenie") : (code == 3 ? "overcast" : "partly cloudy");
-    case Sky::Fog: return pl ? "mgliście" : "foggy";
-    case Sky::Rain: return pl ? "deszczowo" : "rainy";
-    case Sky::Snow: return pl ? "śnieżnie" : "snowy";
-    case Sky::Storm: return pl ? "burzowo" : "thunderstorms";
-    default: return pl ? "nieznany stan pogody" : "conditions unavailable";
+    case Sky::Clear: return (day ? "sunny" : "clear");
+    case Sky::Cloud: return (code == 3 ? "overcast" : "partly cloudy");
+    case Sky::Fog: return "foggy";
+    case Sky::Rain: return "rainy";
+    case Sky::Snow: return "snowy";
+    case Sky::Storm: return "thunderstorms";
+    default: return "conditions unavailable";
   }
 }
 const char* weatherQuip(const WeatherReading& r) {
@@ -291,19 +291,17 @@ bool acceptHttpDate(const String& date) {
   return true;
 }
 
-String timeReply(const DeviceSettings& settings, bool playful) {
-  const bool pl = settings.assistantLanguage == AssistantLanguage::Polish;
-  if (!clockValid()) return pl ? String("Zegar nie został jeszcze zsynchronizowany. Ustaw NTP w Setup AP.")
-      : String("My clock isn't synchronized yet. Set an NTP host in Setup AP. I'm not guessing.");
+String timeReply(const DeviceSettings&, bool playful) {
+  if (!clockValid()) return String("My clock isn't synchronized yet. Set an NTP host in Setup AP. I'm not guessing.");
   const time_t now = time(nullptr);
   struct tm local{};
-  if (!localtime_r(&now, &local)) return pl ? String("Nie mogę odczytać zegara.") : String("My clock is unavailable.");
+  if (!localtime_r(&now, &local)) return String("My clock is unavailable.");
   char clock[24];
   snprintf(clock, sizeof(clock), "%02d:%02d", local.tm_hour, local.tm_min);
-  String result = pl ? String("Jest godzina ") : String("My configured local time is ");
+  String result = String("My configured local time is ");
   result += clock;
   result += ".";
-  if (playful && !pl) {
+  if (playful) {
     static uint8_t last = 255;
     static const char* lines[] = {"And you're right on time for a little banter.",
         "Finally, something I can count on besides your charm.", "Look at you, making time for me.",
@@ -314,25 +312,22 @@ String timeReply(const DeviceSettings& settings, bool playful) {
 }
 
 String weatherReply(const DeviceSettings& settings, bool playful) {
-  const bool pl = settings.assistantLanguage == AssistantLanguage::Polish;
   if (!settings.weatherEnabled || !settings.weatherLatitude.length() || !settings.weatherLongitude.length()) {
-    return pl ? String("Włącz pogodę i ustaw lokalizację w Setup AP. Nie będę zgadywać.")
-        : (playful ? String("Weather is off. Set your location and enable it in Setup AP. Even I can't charm a forecast out of thin air.") : String("Enable weather and set your location in Setup AP."));
+    return (playful ? String("Weather is off. Set your location and enable it in Setup AP. Even I can't charm a forecast out of thin air.") : String("Enable weather and set your location in Setup AP."));
   }
   String error;
   if (!fetchWeather(settings, error)) {
     Serial.println("[weather] " + error);
-    return pl ? String("Nie mogę pobrać aktualnej pogody. Sprawdź internet i synchronizację zegara.")
-        : String("I couldn't get current weather. Check internet and clock sync. No made-up forecasts from me.");
+    return String("I couldn't get current weather. Check internet and clock sync. No made-up forecasts from me.");
   }
   const int temp = static_cast<int>(std::lround(reading.temperature));
   const Sky sky = classify(reading.code);
-  String result = pl ? String("Aktualna pogoda, ") : String("Open-Meteo reports for ");
+  String result = String("Open-Meteo reports for ");
   result += settings.weatherPlace;
   result += ": "; result += String(temp);
-  result += pl ? " stopni Celsjusza, " : " degrees Celsius, ";
-  result += description(sky, pl, reading.day, reading.code); result += ".";
-  if (playful && !pl) { result += " "; result += weatherQuip(reading); }
+  result += " degrees Celsius, ";
+  result += description(sky, reading.day, reading.code); result += ".";
+  if (playful) { result += " "; result += weatherQuip(reading); }
   return result;
 }
 } // namespace local_facts

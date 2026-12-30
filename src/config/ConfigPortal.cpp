@@ -344,10 +344,6 @@ void ConfigPortal::handleSave() {
 
   candidate.aiModel = server_.arg("ai_model");
   candidate.aiModel.trim();
-  if (server_.hasArg("chat_pl_model")) {
-    candidate.polishChatModel = server_.arg("chat_pl_model");
-    candidate.polishChatModel.trim();
-  }
   candidate.visionModel = server_.arg("vision_model");
   candidate.visionModel.trim();
   candidate.sttModel = server_.arg("stt_model");
@@ -366,10 +362,6 @@ void ConfigPortal::handleSave() {
     candidate.playfulVoiceInstructions.replace("\n", " ");
     candidate.playfulVoiceInstructions.trim();
   }
-  candidate.polishTtsModel = server_.arg("tts_pl_model");
-  candidate.polishTtsModel.trim();
-  candidate.polishTtsVoice = server_.arg("tts_pl_voice");
-  candidate.polishTtsVoice.trim();
   candidate.eventRemarks = server_.hasArg("event_remarks");
   if (server_.hasArg("companion_settings")) {
     candidate.conversationOffers = server_.hasArg("conv_offers");
@@ -382,10 +374,6 @@ void ConfigPortal::handleSave() {
   }
   candidate.chatFavorites = server_.arg("chat_favs");
   candidate.visionFavorites = server_.arg("vision_favs");
-  candidate.assistantLanguage =
-      server_.arg("assistant_language") == "pl"
-          ? AssistantLanguage::Polish
-          : AssistantLanguage::English;
   candidate.spokenReplies = server_.hasArg("spoken_replies");
   candidate.playfulPersonality = server_.hasArg("playful_personality");
   candidate.continuousConversation = server_.hasArg("continuous_conversation");
@@ -613,10 +601,6 @@ String ConfigPortal::renderSettings(const String& notice) const {
     body += "<select hidden id='" + String(name) + "_pick' aria-label='Select installed model'></select>";
   };
   modelField("ai_model", "Chat model", settings.aiModel);
-  body += F("<label for='chat_pl_model'>Polish chat model (optional; blank = shared Chat model)</label>");
-  body += "<input id='chat_pl_model' name='chat_pl_model' maxlength='96' value='" +
-          htmlEscape(settings.polishChatModel) + "'>";
-  body += F("<select hidden id='chat_pl_model_pick' aria-label='Select installed Polish chat model'></select><p class='muted'>Direct LocalAI only. Try a multilingual non-thinking instruct model or a Polish-trained model. This does not change the English selection.</p>");
   modelField("vision_model", "Vision model", settings.visionModel);
   if (settings.usesLocalAi()) {
     body += F("<p class='muted'>Save up to eight model IDs per role (including the active one). The camera cycles through saved, installed models. Select from discovery or type exact IDs separated by commas.</p>");
@@ -633,38 +617,26 @@ String ConfigPortal::renderSettings(const String& notice) const {
   modelField("stt_model", "Speech-to-text model", settings.sttModel);
   modelField("tts_model", "Neutral English TTS model", settings.ttsModel);
   modelField("tts_play_model", "Playful English TTS model", settings.playfulTtsModel);
-  modelField("tts_pl_model", "Polish TTS model (Neutral only)", settings.polishTtsModel);
-  body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT and Pocket TTS for English speech.</p>");
-  body += F("<label for='tts_voice'>Playful English voice (Pocket TTS: eponine, azelma, cosette)</label>");
+  body += F("<p class='muted'>The same compatible model can be used for chat and vision. The installed list is not a guarantee of model capability. Recommended example: Gemma for chat, Moondream for vision, Whisper for STT, VoiceDesign for Playful and Pocket TTS for Neutral.</p>");
+  body += F("<label for='tts_voice'>Playful English voice (VoiceDesign: default; Pocket TTS: eponine, azelma, cosette)</label>");
   body += "<input id='tts_voice' name='tts_voice' maxlength='160' required value='" +
           htmlEscape(settings.ttsVoice) + "'>";
   body += F("<label for='tts_style'>Optional Playful English voice description (VoiceDesign)</label>");
   body += "<textarea id='tts_style' name='tts_style' maxlength='900' spellcheck='false' placeholder='" +
           htmlEscape(String(app_config::VIVI_VOICE_INSTRUCTIONS)) + "'>" +
           htmlEscape(settings.playfulVoiceInstructions) + "</textarea>";
-  body += F("<p class='muted'>Leave blank for the current firmware voice design. Paste a description you have auditioned in LocalAI if you want to adjust timbre, pitch, pace or acting without flashing again. Only instruction-capable English Playful TTS models use it; fixed voice presets and Polish are unaffected.</p>");
+  body += F("<p class='muted'>Leave blank for the current firmware voice design. Paste a description you have auditioned in LocalAI if you want to adjust timbre, pitch, pace or acting without flashing again. Only instruction-capable English Playful TTS models use it; fixed voice presets are unaffected.</p>");
   body += F("<label for='tts_neutral'>Neutral English voice (Pocket TTS: alba)</label>");
   body += "<input id='tts_neutral' name='tts_neutral' maxlength='160' required value='" +
           htmlEscape(settings.neutralTtsVoice) + "'>";
-  body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
-  body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
-          htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For a more natural Polish voice, install omnivoice-cpp (or omnivoice-cpp-hq) in LocalAI, select its exact ID and set Polish voice to default. The firmware sends a neutral feminine voice design. Existing Gosia IDs still work: piper-pl_PL-gosia-medium-crispasr or piper-pl-gosia. Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
-
-  body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
-  body += F("<select id='assistant_language' name='assistant_language'>");
-  body += String("<option value='en'") +
-          (settings.assistantLanguage == AssistantLanguage::English ? " selected" : "") +
-          ">English</option>";
-  body += String("<option value='pl'") +
-          (settings.assistantLanguage == AssistantLanguage::Polish ? " selected" : "") +
-          ">Polish</option></select>";
+  body += F("<p class='muted'>Vivi (Playful) is the default: qwen3-tts-cpp-1.7b-voicedesign, voice default, with the original Vivi voice description. Neutral uses pocket-tts / alba. Pocket TTS fixed voices (eponine, azelma, cosette) remain available for Playful. Existing English voice settings are preserved. The signed gateway uses its own voice.</p>");
+  body += F("<h2>Assistant behavior</h2><p class='muted'>English only. Choose Vivi (Playful) or Neutral below.</p>");
   body += String("<label class='check'><input type='checkbox' name='spoken_replies' value='1'") +
           (settings.spokenReplies ? " checked" : "") +
           ">Speak answers with the configured TTS voice</label>";
   body += String("<label class='check'><input type='checkbox' name='playful_personality' value='1'") +
           (settings.playfulPersonality ? " checked" : "") +
-          ">English Playful voice profile (witty, cheeky and gently sarcastic); unchecked = Neutral. Polish is always neutral.</label>";
+          ">English Playful voice profile (witty, cheeky and gently sarcastic); unchecked = Neutral.</label>";
   body += String("<label class='check'><input type='checkbox' name='event_remarks' value='1'") +
           (settings.eventRemarks ? " checked" : "") +
           ">Speak a short introduction at boot and optional Playful menu/camera comments</label>";
@@ -745,7 +717,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F(R"JS(
 (() => {
   const el = id => document.getElementById(id);
-  const fields = ['ai_model','chat_pl_model','vision_model','stt_model','tts_model','tts_play_model','tts_pl_model'];
+  const fields = ['ai_model','vision_model','stt_model','tts_model','tts_play_model'];
   const favorites = ['chat_favs','vision_favs'];
   const button = el('discover_models');
   const status = el('discovery_status');
@@ -788,11 +760,6 @@ String ConfigPortal::renderSettings(const String& notice) const {
       if (ip !== el('server_ip').value || port !== el('server_port').value) throw new Error('Address changed; check again.');
       if (!Array.isArray(result.models)) throw new Error('Invalid model list');
       el('backend').value = 'localai';
-      const gosiaIds = ['piper-pl_PL-gosia-medium-crispasr','piper-pl-gosia-medium-crispasr','piper-pl-gosia'];
-      const plField = el('tts_pl_model');
-      const plAlias = gosiaIds.includes(plField.value) && !result.models.includes(plField.value)
-        ? gosiaIds.find(id => result.models.includes(id)) : undefined;
-      if (plAlias) plField.value = plAlias;
       fields.forEach(id => {
         const pick = el(id + '_pick');
         pick.replaceChildren(new Option('Choose an installed model...', ''));
@@ -806,12 +773,12 @@ String ConfigPortal::renderSettings(const String& notice) const {
         result.models.forEach(name => pick.add(new Option(name, name)));
         pick.hidden = !result.models.length;
       });
-      const speechField = el('assistant_language').value === 'pl' ? 'tts_pl_model' : (document.querySelector('input[name=playful_personality]').checked ? 'tts_play_model' : 'tts_model');
-      const activeFields = [speechField === 'tts_pl_model' && el('chat_pl_model').value.trim() ? 'chat_pl_model' : 'ai_model','vision_model','stt_model'];
+      const speechField = document.querySelector('input[name=playful_personality]').checked ? 'tts_play_model' : 'tts_model';
+      const activeFields = ['ai_model','vision_model','stt_model'];
       if (document.querySelector('input[name=spoken_replies]').checked) activeFields.push(speechField);
       const missing = activeFields.filter(id => !result.models.includes(el(id).value));
       status.textContent = 'HTTP ' + result.status + ': compatible API detected. ' + result.models.length + ' model(s) listed. ' +
-        (missing.length ? 'Check the fields whose values are not listed. ' : 'All active model names are listed. ') + (plAlias ? 'Polish Gosia ID matched: ' + plAlias + '. ' : '') + 'Save to use LocalAI direct.';
+        (missing.length ? 'Check the fields whose values are not listed. ' : 'All active model names are listed. ') + 'Save to use LocalAI direct.';
     } catch (error) {
       status.textContent = error.message || 'Discovery failed.';
     } finally { button.disabled = false; }

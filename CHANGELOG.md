@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6
+
+- English-only firmware: remove the alternate language selector, model fields, prompts, phrase banks, translation, speech routing and local command vocabulary;
+- default to the original Vivi (Playful) VoiceDesign voice on new installations, with Neutral Pocket TTS / alba available; preserve existing English voice settings and all English reply/game pools;
+- migrate the retired language mode to Playful and remove obsolete NVS keys without clearing Wi-Fi, backend settings or game audio;
+- retain the confirmed English conversation logic, local tools, hardware drivers, images and existing Cloudflare build/installer; simplify the website and current setup documentation. Older changelog entries describe historical releases, not supported language modes.
+
 ## 0.9.5
 
 - isolate Polish chat selection from English; add an optional Polish-only chat model in Setup AP and check its actual health;
