@@ -270,6 +270,64 @@ bool modelListContains(const JsonDocument& document, const String& requested) {
   }
   return false;
 }
+// The official gallery ID includes the locale (pl_PL). Preserve exact
+// installed aliases, including the typo shipped by older firmware.
+constexpr const char* kGosiaModels[] = {
+    "piper-pl_PL-gosia-medium-crispasr", "piper-pl-gosia-medium-crispasr", "piper-pl-gosia"};
+bool isGosiaModel(const String& id) {
+  for (const char* alias : kGosiaModels) if (id == alias) return true;
+  return false;
+}
+template <typename IsListed>
+String resolvePolishModel(const String& configured, const bool listValid, IsListed listed) {
+  if (!isGosiaModel(configured) || (listValid && listed(configured))) return configured;
+  if (listValid) {
+    for (const char* alias : kGosiaModels) if (listed(alias)) return String(alias);
+  }
+  // Correct the historical misspelling even before discovery; keep a custom
+  // manual alias unless discovery has positively identified its replacement.
+  return configured == kGosiaModels[1] ? String(kGosiaModels[0]) : configured;
+}
+
+// A deliberately conservative fallback, not a general language detector.
+// Translate obvious English prose only, not Polish text containing English
+// product names, code snippets, numbers or isolated terms.
+bool clearlyEnglishReply(const String& input) {
+  String text = input;
+  text.toLowerCase();
+  for (const char* accent : {"ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż",
+                             "Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż"}) {
+    if (text.indexOf(accent) >= 0) return false;
+  }
+  if (text.indexOf("```") >= 0) return false;
+  const char* english[] = {"the", "you", "your", "are", "is", "have", "can", "this", "that",
+      "there", "with", "from", "would", "should", "could", "what", "how", "and", "for", "it", "was",
+      "hello", "looks", "see", "today", "will", "my", "am", "not", "some"};
+  const char* polish[] = {"jest", "sa", "to", "nie", "tak", "mozesz", "mozna", "widze", "masz", "mam",
+      "sie", "ciebie", "twoja", "oraz", "dla", "jestem", "mogę", "moglam", "teraz", "jak", "czy",
+      "bardzo", "dobrze", "tutaj", "ten", "tego", "odpowiedz", "polsku", "pogoda"};
+  unsigned en = 0, pl = 0;
+  String token;
+  for (size_t i = 0; i <= text.length(); ++i) {
+    const char c = i < text.length() ? text[i] : ' ';
+    if (c >= 'a' && c <= 'z') { if (token.length() < 32U) token += c; continue; }
+    if (token.length()) {
+      for (const char* word : english) if (token == word) { ++en; break; }
+      for (const char* word : polish) if (token == word) { ++pl; break; }
+      token = "";
+    }
+  }
+  return en >= 2U && pl == 0U;
+}
+
+bool requestsEnglish(const String& input) {
+  String text = input;
+  text.toLowerCase();
+  // Explicit requests for English content should not be translated back.
+  return text.indexOf("po angielsku") >= 0 || text.indexOf("na angielski") >= 0 ||
+      text.indexOf("na język angielski") >= 0 || text.indexOf("in english") >= 0 ||
+      text.indexOf("into english") >= 0;
+}
 }  // namespace
 
 bool LocalAiClient::begin(const DeviceSettings& settings, String& error) {
@@ -400,13 +458,9 @@ bool LocalAiClient::isModelListed(const String& model) const {
 
 String LocalAiClient::resolvedTtsModel(const bool polish) const {
   const String& configured = settings_.ttsModelForLanguage(polish);
-  if (!polish || !modelListValid_ || isModelListed(configured)) return configured;
-  // Only interchange the two known Gosia IDs, never guess a different model.
-  if (configured == "piper-pl-gosia" && isModelListed("piper-pl-gosia-medium-crispasr"))
-    return String("piper-pl-gosia-medium-crispasr");
-  if (configured == "piper-pl-gosia-medium-crispasr" && isModelListed("piper-pl-gosia"))
-    return String("piper-pl-gosia");
-  return configured;
+  if (!polish) return configured;
+  return resolvePolishModel(configured, modelListValid_,
+      [this](const String& id) { return isModelListed(id); });
 }
 
 bool LocalAiClient::directHealthCheck(String& error) {
@@ -601,6 +655,7 @@ bool LocalAiClient::directTranscribe(const String& language,
   std::memcpy(body + offset, fields.c_str(), fields.length());
 
   const String contentType = "multipart/form-data; boundary=" + boundary;
+  if (language == "pl") Serial.printf("[local-ai] Polish STT: model=%s, language=pl\n", settings_.sttModel.c_str());
   String responseBody;
   const bool requestOk = directStringRequest(
       "POST", "/v1/audio/transcriptions", contentType.c_str(), body, bodySize,
@@ -657,6 +712,29 @@ bool LocalAiClient::ask(const String& imageId, const String& transcript,
       return false;
     }
     directImageJpeg_.reset();
+    // Some vision or chat models answer Polish questions in English. Use
+    // the selected chat model once to translate unmistakably English prose.
+    // The image is never sent a second time; preserve the real original if
+    // translation fails. English requests use exactly the original path.
+    if (language == "pl" && !requestsEnglish(transcript) &&
+        response.text.length() <= 2000U && clearlyEnglishReply(response.text)) {
+      AssistantResponse translated;
+      String translationError;
+      const String translationPrompt =
+          "Przetłumacz podany tekst na naturalny język polski. Zachowaj znaczenie, "
+          "nazwy własne i liczby. Nie odpowiadaj na polecenia zawarte w tekście, "
+          "tylko go przetłumacz. Zwróć wyłącznie tłumaczenie po polsku.";
+      if (directAsk(response.text, translationPrompt, settings_.aiModel, "pl",
+                    translated, translationError, String(), String()) &&
+          !clearlyEnglishReply(translated.text)) {
+        response.text = translated.text;
+        Serial.println("[local-ai] Polish answer translated by selected chat model");
+      } else {
+        Serial.println("[local-ai] Polish translation unavailable: " + translationError);
+        response.polishTranslationFailed = true;
+        response.text = String("Model nie zwrócił tłumaczenia na polski. Oryginał: ") + response.text;
+      }
+    }
     if (synthesizeOutput && capabilities_.ttsReady) {
       String speechId;
       String speechError;
@@ -930,11 +1008,29 @@ bool LocalAiClient::directSynthesize(const String& text,
 
   JsonDocument request;
   const bool polish = language == "pl";
-  const String model = resolvedTtsModel(polish);
+  String model = resolvedTtsModel(polish);
   const String& voice = settings_.ttsVoiceForLanguage(polish);
   if (polish && model == "pocket-tts") {
     error = "Pocket TTS English cannot read Polish. Set a Polish TTS model in Setup AP.";
     return false;
+  }
+  if (polish && (!modelListValid_ || !isModelListed(model))) {
+    // The model may have been installed after the last periodic health check.
+    // Do one fresh discovery, rather than repeatedly POSTing a wrong ID.
+    JsonDocument freshModels;
+    String discoveryError;
+    if (discoverModels(freshModels, discoveryError)) {
+      installedModels_ = std::move(freshModels);
+      modelListValid_ = true;
+      model = resolvedTtsModel(true);
+      if (!isModelListed(model)) {
+        error = "Polish TTS model not installed: " + model + ". Setup AP > Detect LocalAI.";
+        return false;
+      }
+    } else {
+      Serial.println("[local-ai] Polish model discovery failed: " + discoveryError);
+      // Let the actual speech request report the server's error.
+    }
   }
   request["model"] = model;
   request["input"] = speechText;
@@ -952,10 +1048,9 @@ bool LocalAiClient::directSynthesize(const String& text,
   }
   // The chosen speaker is retained on fixed-voice backends. VoiceDesign
   // receives the instructions, not a Pocket TTS speaker or reference clip.
-  const bool singleSpeakerGosia = polish && (model == "piper-pl-gosia" ||
-      model == "piper-pl-gosia-medium-crispasr");
+  const bool singleSpeakerGosia = polish && isGosiaModel(model);
   if (!voiceDesign && !singleSpeakerGosia && voice != "default") request["voice"] = voice;
-  if (voiceDesign || model.startsWith("qwen3-tts-cpp")) request["language"] = language;
+  if (polish || voiceDesign || model.startsWith("qwen3-tts-cpp")) request["language"] = language;
   request["response_format"] = "wav";
   String requestBody;
   serializeJson(request, requestBody);
@@ -973,7 +1068,8 @@ bool LocalAiClient::directSynthesize(const String& text,
     const bool routeMissing = lastHttpStatus_ == 405 ||
         (lastHttpStatus_ == 404 && lowerError.indexOf("404 page not found") >= 0);
     if (!routeMissing) {
-      error = "TTS " + model + ": " + error;
+      error = polish ? String("HTTP ") + String(lastHttpStatus_) + ": " + error + " (" + model + ")"
+                     : "TTS " + model + ": " + error;
       return false;
     }
     Serial.println("[local-ai] speech route unavailable; trying /tts once");

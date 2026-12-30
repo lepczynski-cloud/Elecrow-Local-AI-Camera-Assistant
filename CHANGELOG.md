@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4
+
+- correct the official Polish Gosia model ID to `piper-pl_PL-gosia-medium-crispasr`; resolve older aliases against installed model IDs without altering English or custom saved settings;
+- send `language: pl` for Polish TTS, refresh model discovery when needed, and report a missing Polish model or the real synthesis error;
+- use dedicated Polish system prompts for chat, detail and vision; attempt one translation of clearly English prose using the configured chat model when necessary; keep the original visible on translation failure;
+- normalize uppercase Polish letters for local spoken commands and clear conversation context when switching languages;
+- retain the existing English voice, instructions, replies, game recordings, hardware, dependencies, photos and Cloudflare-only installer.
+
 ## 0.9.3
 
 - recognize natural game and current-time requests locally even when speech-to-text adds a wake word, politeness, filler words or common wake-word errors; keep schedule and image-clock questions out of the local clock route;

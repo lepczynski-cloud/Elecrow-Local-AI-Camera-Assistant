@@ -71,7 +71,7 @@ struct DeviceSettings {
   String ttsVoice = "eponine";  // Playful English profile
   String playfulVoiceInstructions;  // Optional override, empty = firmware default
   String neutralTtsVoice = "alba";
-  String polishTtsModel = "piper-pl-gosia-medium-crispasr";
+  String polishTtsModel = "piper-pl_PL-gosia-medium-crispasr";
   String polishTtsVoice = "default";  // Use the Polish model's own speaker
   bool eventRemarks = true;  // Boot introduction and optional Playful UI remarks
   bool conversationOffers = true; // English Vivi touch choices and bounded idle nudges

@@ -336,7 +336,7 @@ bool DeviceSettingsStore::loadFromNvs(String& error) {
     if (settings_.neutralTtsVoice == "marius") settings_.neutralTtsVoice = "alba";
   }
   const String savedPolishModel = preferences.getString("tts_pl_model", settings_.polishTtsModel);
-  settings_.polishTtsModel = isAllowedModel(savedPolishModel) ? savedPolishModel : String("piper-pl-gosia-medium-crispasr");
+  settings_.polishTtsModel = isAllowedModel(savedPolishModel) ? savedPolishModel : String("piper-pl_PL-gosia-medium-crispasr");
   const String savedPolishVoice = preferences.getString("tts_pl_voice", settings_.polishTtsVoice);
   settings_.polishTtsVoice = isSafeName(savedPolishVoice, 160) ? savedPolishVoice : String("default");
   settings_.eventRemarks = preferences.getBool("event_remarks", true);

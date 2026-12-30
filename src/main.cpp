@@ -763,7 +763,7 @@ bool speakText(const String& text, bool& interrupted, const uint16_t timeoutMs =
       }
       Serial.println("[audio] local TTS unavailable: " + error);
       services.ttsCheck = true;
-      speechNotice = "TTS: " + error;
+      speechNotice = polishLanguage() ? String("PL TTS: ") + error : String("TTS: ") + error;
       services.diagnostic = speechNotice;
       return false;
     }
@@ -834,6 +834,9 @@ void syncSelectedTts() {
       localAi.isModelListed(localAi.resolvedTtsModel(polishLanguage()));
   services.ttsCheck = false;
   speechNotice = services.tts ? "Test the selected voice." : "Check TTS model in Setup AP.";
+  if (polishLanguage()) speechNotice = services.tts
+      ? String("PL: Test selected voice.")
+      : String("PL TTS missing. Setup AP > Detect LocalAI.");
 }
 
 void scheduleNextVoiceListen(const uint32_t delayMs =
@@ -912,7 +915,9 @@ void presentAssistantResponse(const AssistantResponse& response,
   display.setConversationStatus(willSpeak ? "Preparing speech..." : "Local AI answer",
                                 isVoice && voiceSessionActive);
   bool interrupted = false;
-  const bool speechOk = speakText(response.text, interrupted);
+  const bool speechOk = polishLanguage() && response.polishTranslationFailed
+      ? speakText("Nie udało mi się przetłumaczyć odpowiedzi. Oryginał jest na ekranie.", interrupted)
+      : speakText(response.text, interrupted);
   if (isVoice) {
     completeVoiceTurn(interrupted, speechOk);
   } else {
@@ -1010,7 +1015,13 @@ void runAssistantQuery(const String& imageId, const String& transcript,
   prompt += app_config::VIVI_IDENTITY_PROMPT;
   if (playfulEnglish()) prompt += app_config::PLAYFUL_PROMPT;
   if (voiceTextTurn) prompt += " Answer now. Do not offer future actions or invent confirmations.";
-  if (polishLanguage()) prompt += " Odpowiadaj po polsku, neutralnie, w pierwszej osobie jako Vivi.";
+  if (polishLanguage()) {
+    // Build Polish requests independently; don't make a small multilingual
+    // model follow a long English instruction with a Polish suffix.
+    prompt = String(app_config::POLISH_IDENTITY_PROMPT) +
+        (hasImage ? app_config::POLISH_VISION_PROMPT : detailed ? app_config::POLISH_DETAIL_PROMPT
+                                                             : app_config::POLISH_VOICE_PROMPT);
+  }
   AssistantResponse response;
   String error;
   const uint32_t started = millis();
@@ -1033,9 +1044,20 @@ void runAssistantQuery(const String& imageId, const String& transcript,
     stopVoiceSession();
     busy = false;
     lastConversationKind = kind;
-    display.showConversation(transcript, error,
+    display.showConversation(transcript,
+                             polishLanguage() ? String("Błąd modelu AI: ") + error : error,
                              kind == ConversationKind::Voice ? "Ask again" : "New view",
                              "Model check | Mic off");
+    // In Polish mode, a working TTS can explain a failed inference without
+    // pretending the chat succeeded. Never reopen the mic or read raw errors.
+    if (polishLanguage() && gatewayReady && services.tts && spokenRepliesEnabled() && controls.volume > 0) {
+      busy = true;
+      bool interrupted = false;
+      speakText("Nie udało mi się uzyskać odpowiedzi. Sprawdź komunikat na ekranie.", interrupted);
+      busy = false;
+      if (interrupted && speechBackRequested) { showHome(); return; }
+      display.setConversationStatus("Model check | Mic off", false);
+    }
     noteInteraction();
     return;
   }
@@ -1686,7 +1708,7 @@ void listenForOneUtterance() {
     Serial.println("[voice] transcription rejected: " + error);
     if (error != "No clear speech was recognized by LocalAI." &&
         error != "No clear speech was recognized.") {
-      showRecoverableError(error);
+      showRecoverableError(polishLanguage() ? String("STT (polski): ") + error : error);
       return;
     }
     ++unclearTranscripts;
@@ -1738,7 +1760,19 @@ void listenForOneUtterance() {
   Serial.println("[voice] transcript: " + transcript);
   noteInteraction();
 
-  if (isStopConversationIntent(transcript)) {
+  String polishCommand;
+  const bool pl = polishLanguage();
+  if (pl) {
+    // Arduino String::toLowerCase handles ASCII, not UTF-8 Polish capitals.
+    polishCommand = transcript;
+    polishCommand.replace("Ą", "ą"); polishCommand.replace("Ć", "ć");
+    polishCommand.replace("Ę", "ę"); polishCommand.replace("Ł", "ł");
+    polishCommand.replace("Ń", "ń"); polishCommand.replace("Ó", "ó");
+    polishCommand.replace("Ś", "ś"); polishCommand.replace("Ź", "ź");
+    polishCommand.replace("Ż", "ż");
+  }
+  const String& commandTranscript = pl ? polishCommand : transcript;
+  if (isStopConversationIntent(commandTranscript)) {
     stopVoiceSession();
     presentLocalVoiceResult(transcript, idleFarewell());
     return;
@@ -1746,22 +1780,22 @@ void listenForOneUtterance() {
 
   // Explicit local tools take precedence over fuzzy hardware matching and
   // chat. They report the actual outcome, not a model's imagined action.
-  const CompanionIntent intent = companionIntent(transcript, previousConversationAnswer);
+  const CompanionIntent intent = companionIntent(commandTranscript, previousConversationAnswer);
   if (intent != CompanionIntent::None &&
       (intent == CompanionIntent::Capabilities || intent == CompanionIntent::Identity ||
-       intent == CompanionIntent::Game || !isVisionIntent(transcript))) {
+       intent == CompanionIntent::Game || !isVisionIntent(commandTranscript))) {
     if (intent == CompanionIntent::Game) { openGame(); startReflexGame(); }
     else presentLocalVoiceResult(transcript, companionLocalAnswer(intent));
     return;
   }
   String numericAnswer;
-  if (!isVisionIntent(transcript) && localNumberAnswer(transcript,numericAnswer)) {
+  if (!isVisionIntent(commandTranscript) && localNumberAnswer(commandTranscript,numericAnswer)) {
     presentLocalVoiceResult(transcript,numericAnswer);
     return;
   }
 
   DeviceCommand command;
-  if (parseDeviceCommand(transcript, settingsStore.current().assistantLanguage, command)) {
+  if (parseDeviceCommand(commandTranscript, settingsStore.current().assistantLanguage, command)) {
     bool standbyRequested = false;
     applyVoiceDeviceCommand(command, standbyRequested);
     Serial.printf("[controls] voice command accepted confidence=%u approximate=%s\n",
@@ -1775,7 +1809,7 @@ void listenForOneUtterance() {
     return;
   }
 
-  if (includeCameraInVoice || isVisionIntent(transcript)) {
+  if (includeCameraInVoice || isVisionIntent(commandTranscript)) {
     busy = false;
     captureForConfirmation(PendingCapturePurpose::Voice, transcript);
     return;
@@ -1784,7 +1818,7 @@ void listenForOneUtterance() {
   // Local replies never go to the LLM, and never override explicit vision or
   // hardware intents. STT and optional TTS still use the configured server.
   String quickAnswer;
-  if (quickAssistantReply(transcript, settingsStore.current().assistantLanguage,
+  if (quickAssistantReply(commandTranscript, settingsStore.current().assistantLanguage,
                           settingsStore.current().playfulPersonality,
                           esp_random(), quickAnswer)) {
     presentLocalVoiceResult(transcript, quickAnswer);
@@ -1879,7 +1913,13 @@ bool updateAssistantPreferences(const String& model,
     gatewayReady = false;
     refreshGateway(false);
   } else if (languageChanged) {
+    clearConversationContext();
     localAi.applyLanguage(language);
+    if (language == AssistantLanguage::Polish && settingsStore.current().usesLocalAi() &&
+        clientReady && WiFi.status() == WL_CONNECTED &&
+        (!localAi.hasModelList() || !localAi.isModelListed(localAi.resolvedTtsModel(true)))) {
+      refreshGateway(false);
+    }
     syncSelectedTts();
   }
   return true;

@@ -641,7 +641,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
   body += F("<label for='tts_pl_voice'>Polish voice (default = model speaker)</label>");
   body += "<input id='tts_pl_voice' name='tts_pl_voice' maxlength='160' required value='" +
           htmlEscape(settings.polishTtsVoice) + "'>";
-  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the installed ID (e.g. piper-pl-gosia-medium-crispasr, or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
+  body += F("<p class='muted'>Each English profile has its own model and voice. Use default to omit the voice field for models with a configured speaker. For more expressive English, install qwen3-tts-cpp-1.7b-voicedesign and select it for Playful with voice default; the firmware sends an original expressive, lightly husky, flirtatious voice description unless you enter a custom one. Pocket TTS has fixed voices; try azelma or cosette if eponine sounds too serious. Existing selections are not changed automatically. For Polish select the exact installed ID (official gallery: piper-pl_PL-gosia-medium-crispasr, including _PL; or manually configured piper-pl-gosia). Use Detect LocalAI to confirm the exact ID and save. Polish uses only the neutral style. Pocket TTS is not a Polish model. The signed gateway uses its own voice.</p>");
 
   body += F("<h2>Assistant behavior</h2><label for='assistant_language'>Conversation language</label>");
   body += F("<select id='assistant_language' name='assistant_language'>");
@@ -780,7 +780,7 @@ String ConfigPortal::renderSettings(const String& notice) const {
       if (ip !== el('server_ip').value || port !== el('server_port').value) throw new Error('Address changed; check again.');
       if (!Array.isArray(result.models)) throw new Error('Invalid model list');
       el('backend').value = 'localai';
-      const gosiaIds = ['piper-pl-gosia-medium-crispasr','piper-pl-gosia'];
+      const gosiaIds = ['piper-pl_PL-gosia-medium-crispasr','piper-pl-gosia-medium-crispasr','piper-pl-gosia'];
       const plField = el('tts_pl_model');
       const plAlias = gosiaIds.includes(plField.value) && !result.models.includes(plField.value)
         ? gosiaIds.find(id => result.models.includes(id)) : undefined;

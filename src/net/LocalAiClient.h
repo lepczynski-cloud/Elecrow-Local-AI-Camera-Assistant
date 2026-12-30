@@ -14,6 +14,7 @@ struct AssistantResponse {
   String requestId;
   String model;
   String language;
+  bool polishTranslationFailed = false;
 };
 
 struct GatewayCapabilities {
